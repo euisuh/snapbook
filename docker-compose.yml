@@ -11,8 +11,8 @@ services:
       DATABASE_URL: /data/db.sqlite
       MEDIA_DIR: /data/media
       THUMBS_DIR: /data/thumbs
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-changeme}
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production-32chars}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set (see .env.example)}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set to 32+ random chars (see .env.example)}
       NODE_ENV: production
     restart: unless-stopped
 

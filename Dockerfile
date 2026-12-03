@@ -53,12 +53,12 @@ RUN pip3 install yt-dlp --break-system-packages
 WORKDIR /app
 
 # Copy built application from builder stage
-COPY --from=builder /app/.next/standalone ./
-COPY --from=builder /app/.next/static ./.next/static
-COPY --from=builder /app/public ./public
+COPY --from=builder --chown=node:node /app/.next/standalone ./
+COPY --from=builder --chown=node:node /app/.next/static ./.next/static
+COPY --from=builder --chown=node:node /app/public ./public
 
-# Create data directory for volumes
-RUN mkdir -p /data
+# Create data directory for volumes, owned by the unprivileged runtime user
+RUN mkdir -p /data && chown node:node /data
 
 # Set production environment variables
 ENV NODE_ENV=production
@@ -67,5 +67,8 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
 EXPOSE 3000
+
+# Run as the non-root `node` user (uid 1000) shipped with the base image
+USER node
 
 CMD ["node", "server.js"]
