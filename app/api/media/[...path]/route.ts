@@ -32,7 +32,7 @@ export async function GET(
     const chunkSize = end - start + 1
 
     const stream = fs.createReadStream(filePath, { start, end })
-    return new NextResponse(stream as any, {
+    return new NextResponse(stream as unknown as ReadableStream, {
       status: 206,
       headers: {
         'Content-Range': `bytes ${start}-${end}/${stat.size}`,

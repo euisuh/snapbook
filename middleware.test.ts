@@ -1,0 +1,55 @@
+// @vitest-environment node
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+
+const SECRET = 'middleware-test-secret-32-chars-long!!'
+
+function req(path: string, method = 'GET', token?: string) {
+  return new NextRequest(`http://localhost${path}`, {
+    method,
+    headers: token ? { cookie: `auth=${token}` } : {},
+  })
+}
+
+describe('middleware', () => {
+  const saved = { ...process.env }
+  afterEach(() => {
+    process.env = { ...saved }
+    vi.resetModules()
+  })
+
+  it('returns 500 instead of falling back when JWT_SECRET is missing', async () => {
+    delete process.env.JWT_SECRET
+    const { middleware } = await import('./middleware')
+    const res = await middleware(req('/api/tips', 'POST', 'some.jwt.token'))
+    expect(res.status).toBe(500)
+    expect((await res.json()).error).toContain('JWT_SECRET')
+  })
+
+  it('rejects a token signed with the old hardcoded fallback secret', async () => {
+    process.env.JWT_SECRET = SECRET
+    const { SignJWT } = await import('jose')
+    const forged = await new SignJWT({ role: 'admin' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .sign(new TextEncoder().encode('dev-secret-change-me-in-production'))
+    const { middleware } = await import('./middleware')
+    const res = await middleware(req('/api/tips', 'POST', forged))
+    expect(res.status).toBe(401)
+  })
+
+  it('requires auth to create a category', async () => {
+    process.env.JWT_SECRET = SECRET
+    const { middleware } = await import('./middleware')
+    expect((await middleware(req('/api/categories', 'POST'))).status).toBe(401)
+    expect((await middleware(req('/api/categories', 'GET'))).headers.get('x-middleware-next')).toBe('1')
+  })
+
+  it('lets a valid token through when JWT_SECRET is set', async () => {
+    process.env.JWT_SECRET = SECRET
+    const { signToken } = await import('@/lib/auth')
+    const { middleware } = await import('./middleware')
+    const res = await middleware(req('/api/tips', 'POST', await signToken()))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('x-middleware-next')).toBe('1')
+  })
+})

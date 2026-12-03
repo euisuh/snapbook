@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { verifyPassword, signToken } from '@/lib/auth'
+import { AuthConfigError, verifyPassword, signToken } from '@/lib/auth'
 
 const COOKIE_OPTIONS = [
   'Path=/',
@@ -9,18 +9,75 @@ const COOKIE_OPTIONS = [
   ...(process.env.NODE_ENV === 'production' ? ['Secure'] : []),
 ].join('; ')
 
+// Login rate limit: MAX_ATTEMPTS attempts per IP per WINDOW_MS; a successful login clears the count.
+// Attempts are reserved before the async password check so concurrent requests cannot overshoot.
+// ponytail: in-memory, per process. Resets on restart and is not shared across replicas;
+// move to Redis/SQLite if this ever runs as more than one instance.
+const MAX_ATTEMPTS = 5
+const WINDOW_MS = 15 * 60 * 1000
+const MAX_TRACKED_IPS = 10_000
+// Map keeps insertion order, and every entry gets the same window length, so the first
+// entry always has the earliest resetAt. That makes pruning and eviction O(1) amortized.
+const attempts = new Map<string, { count: number; resetAt: number }>()
+
+function clientIp(request: NextRequest): string {
+  // Trusts the first X-Forwarded-For hop; only meaningful behind a reverse proxy that sets it.
+  return (
+    request.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
+    request.headers.get('x-real-ip') ||
+    'unknown'
+  )
+}
+
+// Returns 0 if the attempt is allowed (and records it), else seconds until the window resets.
+function takeAttempt(ip: string, now: number): number {
+  for (const [key, e] of attempts) {
+    if (e.resetAt > now) break
+    attempts.delete(key)
+  }
+  const entry = attempts.get(ip)
+  if (entry) {
+    if (entry.count >= MAX_ATTEMPTS) return Math.ceil((entry.resetAt - now) / 1000)
+    entry.count++
+    return 0
+  }
+  // ponytail: at capacity, evict the oldest IP. Only reachable with >10k distinct IPs in one
+  // window, i.e. spoofed headers, which already bypass the limit (see README).
+  if (attempts.size >= MAX_TRACKED_IPS) attempts.delete(attempts.keys().next().value!)
+  attempts.set(ip, { count: 1, resetAt: now + WINDOW_MS })
+  return 0
+}
+
 export async function POST(request: NextRequest) {
+  const ip = clientIp(request)
+  const retryAfter = takeAttempt(ip, Date.now())
+  if (retryAfter > 0) {
+    return NextResponse.json(
+      { error: 'Too many failed login attempts. Try again later.' },
+      { status: 429, headers: { 'Retry-After': String(retryAfter) } }
+    )
+  }
+
   const body = await request.json().catch(() => ({}))
   const { password } = body as { password?: string }
 
-  if (!password || typeof password !== 'string' || !(await verifyPassword(password))) {
-    return NextResponse.json({ error: 'Invalid password' }, { status: 401 })
-  }
+  try {
+    if (!password || typeof password !== 'string' || !(await verifyPassword(password))) {
+      return NextResponse.json({ error: 'Invalid password' }, { status: 401 })
+    }
 
-  const token = await signToken()
-  const response = NextResponse.json({ ok: true })
-  response.headers.set('Set-Cookie', `auth=${token}; ${COOKIE_OPTIONS}`)
-  return response
+    const token = await signToken()
+    attempts.delete(ip)
+    const response = NextResponse.json({ ok: true })
+    response.headers.set('Set-Cookie', `auth=${token}; ${COOKIE_OPTIONS}`)
+    return response
+  } catch (err) {
+    if (err instanceof AuthConfigError) {
+      console.error(`Auth misconfigured: ${err.message}`)
+      return NextResponse.json({ error: `Server auth is not configured: ${err.message}` }, { status: 500 })
+    }
+    throw err
+  }
 }
 
 export async function DELETE(_request: NextRequest) {

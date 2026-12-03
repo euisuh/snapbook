@@ -22,13 +22,12 @@ export default function IngestHistoryPage() {
   const [videos, setVideos] = useState<IngestedVideo[]>([])
   const [loading, setLoading] = useState(true)
 
-  async function fetchVideos() {
-    const res = await fetch('/api/ingest')
-    if (res.ok) setVideos(await res.json())
-    setLoading(false)
-  }
-
   useEffect(() => {
+    async function fetchVideos() {
+      const res = await fetch('/api/ingest')
+      if (res.ok) setVideos(await res.json())
+      setLoading(false)
+    }
     fetchVideos()
     // Poll every 5s to update statuses for in-progress videos
     const interval = setInterval(fetchVideos, 5000)

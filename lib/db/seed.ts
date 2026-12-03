@@ -13,7 +13,7 @@ const PRESET_CATEGORIES = [
   'Other',
 ]
 
-export function seedCategories(db: BetterSQLite3Database<any>) {
+export function seedCategories(db: BetterSQLite3Database<Record<string, unknown>>) {
   for (const name of PRESET_CATEGORIES) {
     db.insert(categories)
       .values({ id: createId(), name, isPreset: true })

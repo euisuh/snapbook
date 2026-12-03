@@ -24,9 +24,9 @@ export async function PATCH(
 ) {
   const { id } = await params
   const body = await request.json().catch(() => ({}))
-  const { title, notes, categoryIds } = body as any
+  const { title, notes, categoryIds } = body as { title?: string; notes?: string | null; categoryIds?: unknown }
 
-  const updates: Record<string, any> = {}
+  const updates: { title?: string; notes?: string | null } = {}
   if (title !== undefined) updates.title = title
   if (notes !== undefined) updates.notes = notes
 
