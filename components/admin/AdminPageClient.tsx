@@ -8,6 +8,12 @@ import { Button } from '@/components/ui/button'
 import AddTipForm from '@/components/admin/AddTipForm'
 import type { TipWithCategories } from '@/types/tip'
 
+async function loadTips(): Promise<TipWithCategories[]> {
+  const res = await fetch('/api/tips')
+  if (!res.ok) throw new Error('Failed to load tips')
+  return res.json()
+}
+
 export default function AdminPageClient() {
   const [tips, setTips] = useState<TipWithCategories[]>([])
   const [loading, setLoading] = useState(true)
@@ -18,10 +24,7 @@ export default function AdminPageClient() {
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch('/api/tips')
-      if (!res.ok) throw new Error('Failed to load tips')
-      const data: TipWithCategories[] = await res.json()
-      setTips(data)
+      setTips(await loadTips())
     } catch {
       setError('Could not load tips.')
     } finally {
@@ -30,8 +33,12 @@ export default function AdminPageClient() {
   }, [])
 
   useEffect(() => {
-    fetchTips()
-  }, [fetchTips])
+    // loading is already true and error null on mount
+    loadTips()
+      .then(setTips)
+      .catch(() => setError('Could not load tips.'))
+      .finally(() => setLoading(false))
+  }, [])
 
   async function handleDelete(id: string) {
     setDeletingIds((prev) => new Set(prev).add(id))

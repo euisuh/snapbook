@@ -2,6 +2,9 @@
 // lib/media/__tests__/ffmpeg.test.ts
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { EventEmitter } from 'events'
+import type { ChildProcess } from 'child_process'
+
+type FakeProc = Omit<ChildProcess, 'stdout' | 'stderr'> & { stdout: EventEmitter; stderr: EventEmitter }
 
 vi.mock('child_process', () => ({ spawn: vi.fn() }))
 vi.mock('fs/promises', () => ({
@@ -10,11 +13,11 @@ vi.mock('fs/promises', () => ({
 }))
 
 function makeProc(code: number) {
-  const proc = new EventEmitter() as any
+  const proc = new EventEmitter() as FakeProc
   proc.stdout = new EventEmitter()
   proc.stderr = new EventEmitter()
   setTimeout(() => proc.emit('close', code), 0)
-  return proc
+  return proc as unknown as ChildProcess
 }
 
 describe('ffmpeg', () => {
@@ -22,7 +25,7 @@ describe('ffmpeg', () => {
 
   it('extractSceneFrames returns sorted frame paths', async () => {
     const { spawn } = await import('child_process')
-    vi.mocked(spawn).mockImplementation(() => makeProc(0) as any)
+    vi.mocked(spawn).mockImplementation(() => makeProc(0))
 
     const { extractSceneFrames } = await import('../ffmpeg')
     const frames = await extractSceneFrames('/data/media/vid.mp4', 'vid123')
@@ -32,7 +35,7 @@ describe('ffmpeg', () => {
 
   it('extractFrameAt resolves with frame path', async () => {
     const { spawn } = await import('child_process')
-    vi.mocked(spawn).mockImplementation(() => makeProc(0) as any)
+    vi.mocked(spawn).mockImplementation(() => makeProc(0))
 
     const { extractFrameAt } = await import('../ffmpeg')
     const p = await extractFrameAt('/data/media/vid.mp4', 'vid123', 5000, 'frame1')
@@ -41,7 +44,7 @@ describe('ffmpeg', () => {
 
   it('generateVideoThumbnail resolves on success', async () => {
     const { spawn } = await import('child_process')
-    vi.mocked(spawn).mockImplementation(() => makeProc(0) as any)
+    vi.mocked(spawn).mockImplementation(() => makeProc(0))
 
     const { generateVideoThumbnail } = await import('../ffmpeg')
     await expect(generateVideoThumbnail('/data/media/vid.mp4', '/data/thumbs/vid.jpg')).resolves.toBeUndefined()
@@ -49,7 +52,7 @@ describe('ffmpeg', () => {
 
   it('extractSceneFrames rejects on exit code > 1', async () => {
     const { spawn } = await import('child_process')
-    vi.mocked(spawn).mockImplementation(() => makeProc(2) as any)
+    vi.mocked(spawn).mockImplementation(() => makeProc(2))
 
     const { extractSceneFrames } = await import('../ffmpeg')
     await expect(extractSceneFrames('/data/media/vid.mp4', 'vid123')).rejects.toThrow('scene detect failed')

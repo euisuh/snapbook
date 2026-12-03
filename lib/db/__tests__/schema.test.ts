@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { tips, categories, tipCategories, ingestedVideos } from '../schema'
@@ -15,7 +15,6 @@ function createTestDb() {
 describe('schema', () => {
   it('creates tables and inserts a tip', () => {
     const sqlite = createTestDb()
-    const db = drizzle(sqlite)
 
     sqlite.exec(`
       CREATE TABLE ingested_videos (
