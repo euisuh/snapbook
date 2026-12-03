@@ -1,11 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { jwtVerify } from 'jose'
-
-function getSecret() {
-  return new TextEncoder().encode(
-    process.env.JWT_SECRET ?? 'dev-secret-change-me-in-production'
-  )
-}
+import { AuthConfigError, verifyToken } from '@/lib/auth'
 
 const MUTATING_METHODS = new Set(['POST', 'PATCH', 'DELETE'])
 
@@ -17,19 +11,21 @@ export async function middleware(request: NextRequest) {
     MUTATING_METHODS.has(request.method) &&
     (pathname.startsWith('/api/tips') ||
       pathname.startsWith('/api/ingest') ||
-      pathname.startsWith('/api/upload'))
+      pathname.startsWith('/api/upload') ||
+      pathname.startsWith('/api/categories'))
 
   if (!isAdminPage && !isMutatingApi) return NextResponse.next()
 
   const token = request.cookies.get('auth')?.value
 
-  if (token) {
-    try {
-      await jwtVerify(token, getSecret())
-      return NextResponse.next()
-    } catch {
-      // fall through to redirect/401
+  try {
+    if (token && (await verifyToken(token))) return NextResponse.next()
+  } catch (err) {
+    if (err instanceof AuthConfigError) {
+      console.error(`Auth misconfigured: ${err.message}`)
+      return NextResponse.json({ error: `Server auth is not configured: ${err.message}` }, { status: 500 })
     }
+    throw err
   }
 
   if (isAdminPage) {
@@ -39,5 +35,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/api/tips/:path*', '/api/ingest/:path*', '/api/upload/:path*'],
+  matcher: ['/admin/:path*', '/api/tips/:path*', '/api/ingest/:path*', '/api/upload/:path*', '/api/categories/:path*'],
 }

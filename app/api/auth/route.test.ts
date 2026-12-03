@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeAll } from 'vitest'
 import { NextRequest } from 'next/server'
 
 vi.mock('@/lib/auth', () => ({
+  AuthConfigError: class AuthConfigError extends Error {},
   verifyPassword: vi.fn().mockImplementation(async (p: string) => p === 'correct-password'),
   signToken: vi.fn().mockResolvedValue('mock.jwt.token'),
 }))
@@ -38,6 +39,45 @@ describe('POST /api/auth', () => {
     })
     const res = await POST(req)
     expect(res.status).toBe(401)
+  })
+})
+
+describe('POST /api/auth rate limit', () => {
+  function login(password: string, ip: string) {
+    return new NextRequest('http://localhost/api/auth', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip },
+    })
+  }
+
+  it('returns 429 after 5 failed attempts from one IP, even with the right password', async () => {
+    const { POST } = await import('./route')
+    for (let i = 0; i < 5; i++) {
+      expect((await POST(login('wrong', '203.0.113.7'))).status).toBe(401)
+    }
+    const blocked = await POST(login('correct-password', '203.0.113.7'))
+    expect(blocked.status).toBe(429)
+    expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThan(0)
+    // other IPs are unaffected
+    expect((await POST(login('correct-password', '198.51.100.1'))).status).toBe(200)
+  })
+})
+
+describe('POST /api/auth misconfigured', () => {
+  it('returns 500 with a clear error when auth env is missing', async () => {
+    const auth = await import('@/lib/auth')
+    vi.mocked(auth.verifyPassword).mockRejectedValueOnce(new auth.AuthConfigError('ADMIN_PASSWORD must be set'))
+    const { POST } = await import('./route')
+    const res = await POST(
+      new NextRequest('http://localhost/api/auth', {
+        method: 'POST',
+        body: JSON.stringify({ password: 'x' }),
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '192.0.2.50' },
+      })
+    )
+    expect(res.status).toBe(500)
+    expect((await res.json()).error).toContain('ADMIN_PASSWORD')
   })
 })
 
