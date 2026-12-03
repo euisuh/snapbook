@@ -62,6 +62,16 @@ describe('POST /api/auth rate limit', () => {
     // other IPs are unaffected
     expect((await POST(login('correct-password', '198.51.100.1'))).status).toBe(200)
   })
+
+  it('caps concurrent attempts from one IP', async () => {
+    const { POST } = await import('./route')
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () => POST(login('wrong', '203.0.113.99')))
+    )
+    const statuses = results.map((r) => r.status)
+    expect(statuses.filter((s) => s === 401)).toHaveLength(5)
+    expect(statuses.filter((s) => s === 429)).toHaveLength(15)
+  })
 })
 
 describe('POST /api/auth misconfigured', () => {

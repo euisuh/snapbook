@@ -9,12 +9,16 @@ const COOKIE_OPTIONS = [
   ...(process.env.NODE_ENV === 'production' ? ['Secure'] : []),
 ].join('; ')
 
-// Login rate limit: MAX_FAILURES failed attempts per IP per WINDOW_MS.
+// Login rate limit: MAX_ATTEMPTS attempts per IP per WINDOW_MS; a successful login clears the count.
+// Attempts are reserved before the async password check so concurrent requests cannot overshoot.
 // ponytail: in-memory, per process. Resets on restart and is not shared across replicas;
 // move to Redis/SQLite if this ever runs as more than one instance.
-const MAX_FAILURES = 5
+const MAX_ATTEMPTS = 5
 const WINDOW_MS = 15 * 60 * 1000
-const failures = new Map<string, { count: number; resetAt: number }>()
+const MAX_TRACKED_IPS = 10_000
+// Map keeps insertion order, and every entry gets the same window length, so the first
+// entry always has the earliest resetAt. That makes pruning and eviction O(1) amortized.
+const attempts = new Map<string, { count: number; resetAt: number }>()
 
 function clientIp(request: NextRequest): string {
   // Trusts the first X-Forwarded-For hop; only meaningful behind a reverse proxy that sets it.
@@ -25,32 +29,32 @@ function clientIp(request: NextRequest): string {
   )
 }
 
-function activeEntry(ip: string, now: number) {
-  const entry = failures.get(ip)
-  if (entry && entry.resetAt <= now) {
-    failures.delete(ip)
-    return undefined
+// Returns 0 if the attempt is allowed (and records it), else seconds until the window resets.
+function takeAttempt(ip: string, now: number): number {
+  for (const [key, e] of attempts) {
+    if (e.resetAt > now) break
+    attempts.delete(key)
   }
-  return entry
-}
-
-function recordFailure(ip: string, now: number) {
-  if (failures.size > 10_000) {
-    for (const [key, e] of failures) if (e.resetAt <= now) failures.delete(key)
+  const entry = attempts.get(ip)
+  if (entry) {
+    if (entry.count >= MAX_ATTEMPTS) return Math.ceil((entry.resetAt - now) / 1000)
+    entry.count++
+    return 0
   }
-  const entry = activeEntry(ip, now)
-  if (entry) entry.count++
-  else failures.set(ip, { count: 1, resetAt: now + WINDOW_MS })
+  // ponytail: at capacity, evict the oldest IP. Only reachable with >10k distinct IPs in one
+  // window, i.e. spoofed headers, which already bypass the limit (see README).
+  if (attempts.size >= MAX_TRACKED_IPS) attempts.delete(attempts.keys().next().value!)
+  attempts.set(ip, { count: 1, resetAt: now + WINDOW_MS })
+  return 0
 }
 
 export async function POST(request: NextRequest) {
   const ip = clientIp(request)
-  const now = Date.now()
-  const entry = activeEntry(ip, now)
-  if (entry && entry.count >= MAX_FAILURES) {
+  const retryAfter = takeAttempt(ip, Date.now())
+  if (retryAfter > 0) {
     return NextResponse.json(
       { error: 'Too many failed login attempts. Try again later.' },
-      { status: 429, headers: { 'Retry-After': String(Math.ceil((entry.resetAt - now) / 1000)) } }
+      { status: 429, headers: { 'Retry-After': String(retryAfter) } }
     )
   }
 
@@ -59,12 +63,11 @@ export async function POST(request: NextRequest) {
 
   try {
     if (!password || typeof password !== 'string' || !(await verifyPassword(password))) {
-      recordFailure(ip, now)
       return NextResponse.json({ error: 'Invalid password' }, { status: 401 })
     }
 
     const token = await signToken()
-    failures.delete(ip)
+    attempts.delete(ip)
     const response = NextResponse.json({ ok: true })
     response.headers.set('Set-Cookie', `auth=${token}; ${COOKIE_OPTIONS}`)
     return response
