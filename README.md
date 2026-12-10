@@ -1,36 +1,74 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Snapbook
 
-## Getting Started
+Self-hosted gallery for photography tips. Upload a screenshot, or paste a video
+URL and pick frames from it, tag each tip with categories, and browse them later
+as a searchable grid. Built to pull up a visual reference quickly when
+explaining a technique to someone else.
 
-First, run the development server:
+The gallery and tip pages are public. Adding, editing and deleting tips needs
+the admin password.
+
+## Stack
+
+Next.js (App Router), TypeScript, Tailwind CSS with shadcn/ui, SQLite via
+Drizzle and better-sqlite3, sharp for thumbnails, yt-dlp and ffmpeg for video
+download and frame extraction. Auth is a single admin password checked with
+bcrypt, issued as a JWT in an HttpOnly cookie. See
+[the design spec](docs/superpowers/specs/2026-04-23-snapbook-design.md) for the
+data model and flows (the spec was written for Next.js 15 and the app now runs
+on Next.js 16).
+
+## Run with Docker
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.example .env     # set ADMIN_PASSWORD and JWT_SECRET
+docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000 and sign in at `/admin/login`. The database, media
+and thumbnails live in the `snapbook_data` volume mounted at `/data`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+`docker-compose.yml` falls back to placeholder values for `ADMIN_PASSWORD`
+(`changeme`) and `JWT_SECRET` when they are unset. Always set both before
+exposing the app. The auth cookie is marked `Secure` in production, so use HTTPS
+or `localhost`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Run locally
 
-## Learn More
+Requires Node 20+, plus `ffmpeg` and `yt-dlp` on `PATH` for video ingest.
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+npm ci
+cp .env.example .env.local   # adjust paths; defaults point at /data
+npm run dev
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Set `DATABASE_URL` and `MEDIA_DIR` to writable local paths (for example
+`./data/db.sqlite` and `./data/media`) when not using Docker.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Variable | Purpose |
+|----------|---------|
+| `ADMIN_PASSWORD` | Admin login password |
+| `JWT_SECRET` | Signing key for the auth cookie |
+| `DATABASE_URL` | SQLite file path (default `./data/db.sqlite`) |
+| `MEDIA_DIR` | Uploaded and downloaded media |
+| `THUMBS_DIR` | Generated thumbnails |
+| `MAX_VIDEO_SIZE_MB` | Upload/download size cap |
 
-## Deploy on Vercel
+## Test
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+npm test          # vitest: API routes, auth, schema, media helpers
+npm run typecheck
+npm run build
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+`npm run lint` currently reports existing errors (mostly `no-explicit-any` in
+tests and two set-state-in-effect warnings) and is not part of CI.
+
+## Limitations
+
+- One admin password, no user accounts.
+- Video ingest depends on yt-dlp being able to fetch the URL; sites that require
+  a login or change their format can fail until yt-dlp is updated.
+- No screenshots yet: the gallery is empty until you add tips.
