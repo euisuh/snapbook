@@ -3,6 +3,8 @@ import fs from 'fs'
 import path from 'path'
 import mime from 'mime-types'
 
+const SERVED_DIRS = ['media', 'thumbs', 'frames']
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> }
@@ -10,8 +12,9 @@ export async function GET(
   const { path: segments } = await params
   const filePath = path.join('/data', ...segments)
 
-  // Prevent path traversal
-  if (!filePath.startsWith('/data/')) {
+  // Only serve the public media folders. /data also holds db.sqlite (and its -wal/-shm),
+  // which must never be downloadable. Checking the joined path also blocks traversal.
+  if (!SERVED_DIRS.some((dir) => filePath.startsWith(`/data/${dir}/`))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
