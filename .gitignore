@@ -44,3 +44,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 CLAUDE.md
+
+# Coding-agent notes (keep out of the repo)
+AGENTS.md
+HANDOFF*.md
+.claude/
+.superpowers/
+docs/superpowers/
