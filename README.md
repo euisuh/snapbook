@@ -14,7 +14,7 @@ Next.js (App Router), TypeScript, Tailwind CSS with shadcn/ui, SQLite via
 Drizzle and better-sqlite3, sharp for thumbnails, yt-dlp and ffmpeg for video
 download and frame extraction. Auth is a single admin password checked with
 bcrypt, issued as a JWT in an HttpOnly cookie. See
-[the design spec](docs/superpowers/specs/2026-04-23-snapbook-design.md) for the
+[the design spec](docs/design.md) for the
 data model and flows (the spec was written for Next.js 15 and the app now runs
 on Next.js 16).
 
