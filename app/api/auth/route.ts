@@ -36,7 +36,11 @@ function takeAttempt(ip: string, now: number): number {
     attempts.delete(key)
   }
   const entry = attempts.get(ip)
-  if (entry) {
+  // The prune above stops at the first live entry, so an expired entry can survive it if the
+  // clock stepped backwards. Without this check such an entry returns a negative retry time,
+  // which POST treats as allowed without counting, i.e. unlimited attempts.
+  if (entry && entry.resetAt <= now) attempts.delete(ip)
+  else if (entry) {
     if (entry.count >= MAX_ATTEMPTS) return Math.ceil((entry.resetAt - now) / 1000)
     entry.count++
     return 0
