@@ -1,9 +1,19 @@
 import bcrypt from 'bcryptjs'
 import { SignJWT, jwtVerify } from 'jose'
 
-function getSecret() {
-  const s = process.env.JWT_SECRET ?? 'dev-secret-change-me-in-production'
-  return new TextEncoder().encode(s)
+// Thrown when auth env vars are missing. Callers must fail closed (500), never fall back.
+export class AuthConfigError extends Error {
+  name = 'AuthConfigError'
+}
+
+const MIN_SECRET_LENGTH = 32
+
+export function getJwtSecret(): Uint8Array {
+  const secret = process.env.JWT_SECRET
+  if (!secret || secret.length < MIN_SECRET_LENGTH) {
+    throw new AuthConfigError(`JWT_SECRET must be set to at least ${MIN_SECRET_LENGTH} characters`)
+  }
+  return new TextEncoder().encode(secret)
 }
 
 // Lazy singleton — hashed once on first call, reused after
@@ -11,7 +21,7 @@ let _hash: string | null = null
 function getPasswordHash(): string {
   if (_hash) return _hash
   const password = process.env.ADMIN_PASSWORD
-  if (!password) throw new Error('ADMIN_PASSWORD env var not set')
+  if (!password) throw new AuthConfigError('ADMIN_PASSWORD must be set')
   _hash = bcrypt.hashSync(password, 10)
   return _hash
 }
@@ -25,12 +35,14 @@ export async function signToken(): Promise<string> {
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('24h')
-    .sign(getSecret())
+    .sign(getJwtSecret())
 }
 
+// Returns false for a bad token; throws AuthConfigError if the secret is missing.
 export async function verifyToken(token: string): Promise<boolean> {
+  const secret = getJwtSecret()
   try {
-    await jwtVerify(token, getSecret())
+    await jwtVerify(token, secret, { algorithms: ['HS256'] })
     return true
   } catch {
     return false

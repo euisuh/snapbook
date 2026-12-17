@@ -8,7 +8,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl
   const categoryId = searchParams.get('category')
 
-  let rows: any[]
+  let rows: (typeof tips.$inferSelect)[]
   if (categoryId) {
     const tipIds = await db
       .select({ tipId: tipCategories.tipId })
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}))
-  const { title, notes, mediaType, mediaPath, thumbPath, videoId, frameTimeMs, sourceUrl, categoryIds } = body as any
+  const { title, notes, mediaType, mediaPath, thumbPath, videoId, frameTimeMs, sourceUrl, categoryIds } = body as Partial<typeof tips.$inferInsert> & { categoryIds?: string[] }
 
   if (!title || !mediaType || !mediaPath) {
     return NextResponse.json({ error: 'title, mediaType, mediaPath required' }, { status: 400 })
