@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import Image from 'next/image'
+import { mediaUrl, type ReviewFrame } from '@/lib/media-url'
+import { sourceMoment } from '@/lib/source-video'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,12 +17,13 @@ interface Category {
 }
 
 interface FrameCardProps {
-  frame: { url: string; path: string }
+  frame: ReviewFrame
+  sourceUrl: string
   videoId: string
   onSaved: () => void
 }
 
-export default function FrameCard({ frame, videoId, onSaved }: FrameCardProps) {
+export default function FrameCard({ frame, videoId, sourceUrl, onSaved }: FrameCardProps) {
   const [expanded, setExpanded] = useState(false)
   const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
@@ -70,9 +73,10 @@ export default function FrameCard({ frame, videoId, onSaved }: FrameCardProps) {
           title: title.trim(),
           notes: notes.trim() || undefined,
           mediaType: 'video_frame',
-          mediaPath: frame.path,
+          mediaPath: frame.mediaPath,
           videoId,
-          frameTimeMs: 0,
+          frameTimeMs: frame.timeMs,
+          sourceUrl: sourceMoment(sourceUrl, frame.timeMs),
           categoryIds: selectedCategoryIds.length > 0 ? selectedCategoryIds : undefined,
         }),
       })
@@ -96,7 +100,8 @@ export default function FrameCard({ frame, videoId, onSaved }: FrameCardProps) {
       {/* Frame image */}
       <div className="relative w-full aspect-video bg-muted">
         <Image
-          src={frame.url}
+          src={mediaUrl(frame.mediaPath)}
+          unoptimized
           alt="Video frame"
           fill
           className="object-cover"
@@ -112,9 +117,9 @@ export default function FrameCard({ frame, videoId, onSaved }: FrameCardProps) {
         ) : (
           <form onSubmit={handleSubmit} className="flex flex-col gap-3">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`title-${frame.path}`}>Title</Label>
+              <Label htmlFor={`title-${frame.mediaPath}`}>Title</Label>
               <Input
-                id={`title-${frame.path}`}
+                id={`title-${frame.mediaPath}`}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Composition rule of thirds"
@@ -123,9 +128,9 @@ export default function FrameCard({ frame, videoId, onSaved }: FrameCardProps) {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`notes-${frame.path}`}>Notes (optional)</Label>
+              <Label htmlFor={`notes-${frame.mediaPath}`}>Notes (optional)</Label>
               <Textarea
-                id={`notes-${frame.path}`}
+                id={`notes-${frame.mediaPath}`}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Any additional notes..."

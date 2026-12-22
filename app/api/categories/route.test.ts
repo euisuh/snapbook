@@ -2,6 +2,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
+vi.mock('@/lib/admin-auth', () => ({ requireAdmin: async () => null }))
+
 vi.mock('@/lib/db', () => ({
   db: {
     select: vi.fn().mockReturnValue({
@@ -12,7 +14,9 @@ vi.mock('@/lib/db', () => ({
       ]),
     }),
     insert: vi.fn().mockReturnValue({
-      values: vi.fn().mockResolvedValue(undefined),
+      values: vi.fn().mockReturnThis(),
+      onConflictDoNothing: vi.fn().mockReturnThis(),
+      run: vi.fn().mockReturnValue({ changes: 1 }),
     }),
   },
 }))

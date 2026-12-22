@@ -2,13 +2,17 @@
 
 import { useState, useEffect, useRef } from 'react'
 import FrameCard from '@/components/admin/FrameCard'
+import type { ReviewFrame } from '@/lib/media-url'
+import { toast } from 'sonner'
 
 interface FrameReviewProps {
   videoId: string
   initialStatus: string
-  initialFrames: Array<{ url: string; path: string }>
+  initialFrames: ReviewFrame[]
+  initialError: string | null
+  initialTimeMs: number
   sourceUrl: string
-  videoUrl: string | null
+  initialVideoUrl: string | null
 }
 
 interface IngestResponse {
@@ -18,19 +22,22 @@ interface IngestResponse {
   errorMsg: string | null
   createdAt: number
   videoUrl: string | null
-  frames: Array<{ path: string; url: string }>
+  frames: ReviewFrame[]
 }
 
 export default function FrameReview({
   videoId,
   initialStatus,
   initialFrames,
-  sourceUrl: _sourceUrl,
-  videoUrl,
+  sourceUrl,
+  initialVideoUrl,
+  initialError,
+  initialTimeMs,
 }: FrameReviewProps) {
   const [status, setStatus] = useState(initialStatus)
   const [frames, setFrames] = useState(initialFrames)
-  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [errorMsg, setErrorMsg] = useState(initialError)
+  const [videoUrl, setVideoUrl] = useState(initialVideoUrl)
   const [savedCount, setSavedCount] = useState(0)
   const [capturing, setCapturing] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -48,9 +55,9 @@ export default function FrameReview({
       if (!res.ok) throw new Error('Capture failed')
       const frame = await res.json()
       // Add new frame to list
-      setFrames((prev) => [{ url: frame.url, path: frame.path }, ...prev])
+      setFrames((prev) => [frame, ...prev])
     } catch {
-      // silent fail — user can retry
+      toast.error('Could not capture this frame')
     } finally {
       setCapturing(false)
     }
@@ -67,6 +74,7 @@ export default function FrameReview({
         setStatus(data.status)
         if (data.status === 'ready') {
           setFrames(data.frames)
+          setVideoUrl(data.videoUrl)
           clearInterval(interval)
         } else if (data.status === 'error') {
           setErrorMsg(data.errorMsg)
@@ -100,14 +108,6 @@ export default function FrameReview({
   }
 
   if (status === 'ready') {
-    if (frames.length === 0) {
-      return (
-        <p className="text-sm text-muted-foreground">
-          No frames were extracted from this video.
-        </p>
-      )
-    }
-
     return (
       <div className="flex flex-col gap-4">
         {videoUrl !== null && (
@@ -115,10 +115,16 @@ export default function FrameReview({
             ref={videoRef}
             src={videoUrl}
             controls
+            onLoadedMetadata={(event) => {
+              const video = event.currentTarget
+              if (initialTimeMs > 0 && Number.isFinite(video.duration)) {
+                video.currentTime = Math.min(initialTimeMs / 1000, Math.max(0, video.duration - 0.1))
+              }
+            }}
             className="w-full max-w-2xl rounded-lg bg-black"
           />
         )}
-        <div className="flex items-center gap-2">
+        {videoUrl && <div className="flex items-center gap-2">
           <button
             onClick={handleCapture}
             disabled={capturing}
@@ -129,7 +135,7 @@ export default function FrameReview({
           <span className="text-xs text-zinc-500">
             Click to capture the frame at the current video position
           </span>
-        </div>
+        </div>}
         {savedCount > 0 && (
           <p className="text-sm text-muted-foreground">
             {savedCount} frame{savedCount !== 1 ? 's' : ''} saved as tip{savedCount !== 1 ? 's' : ''}.
@@ -138,7 +144,8 @@ export default function FrameReview({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {frames.map((frame) => (
             <FrameCard
-              key={frame.path}
+              key={frame.mediaPath}
+              sourceUrl={sourceUrl}
               frame={frame}
               videoId={videoId}
               onSaved={() => setSavedCount((c) => c + 1)}

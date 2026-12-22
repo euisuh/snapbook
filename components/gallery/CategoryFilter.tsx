@@ -1,22 +1,23 @@
-'use client'
+import Link from 'next/link'
 
 import type { Category } from '@/lib/db/schema'
 
 interface CategoryFilterProps {
   categories: Category[]
   selectedId: string | null
-  onChange: (id: string | null) => void
+  hrefFor: (id: string | null) => string
 }
 
 export default function CategoryFilter({
   categories,
   selectedId,
-  onChange,
+  hrefFor,
 }: CategoryFilterProps) {
   return (
     <div className="flex flex-wrap gap-2">
-      <button
-        onClick={() => onChange(null)}
+      <Link
+        href={hrefFor(null)}
+        aria-current={selectedId === null ? 'page' : undefined}
         className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${
           selectedId === null
             ? 'bg-zinc-900 text-white'
@@ -24,11 +25,12 @@ export default function CategoryFilter({
         }`}
       >
         All
-      </button>
+      </Link>
       {categories.map((cat) => (
-        <button
+        <Link
           key={cat.id}
-          onClick={() => onChange(cat.id)}
+          href={hrefFor(cat.id)}
+          aria-current={selectedId === cat.id ? 'page' : undefined}
           className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${
             selectedId === cat.id
               ? 'bg-zinc-900 text-white'
@@ -36,7 +38,7 @@ export default function CategoryFilter({
           }`}
         >
           {cat.name}
-        </button>
+        </Link>
       ))}
     </div>
   )

@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 import { NextRequest, NextResponse } from 'next/server'
 import { AuthConfigError, verifyPassword, signToken } from '@/lib/auth'
 
@@ -16,17 +17,16 @@ const COOKIE_OPTIONS = [
 const MAX_ATTEMPTS = 5
 const WINDOW_MS = 15 * 60 * 1000
 const MAX_TRACKED_IPS = 10_000
+const MAX_LOGIN_BYTES = 4 * 1024
 // Map keeps insertion order, and every entry gets the same window length, so the first
 // entry always has the earliest resetAt. That makes pruning and eviction O(1) amortized.
 const attempts = new Map<string, { count: number; resetAt: number }>()
 
 function clientIp(request: NextRequest): string {
-  // Trusts the first X-Forwarded-For hop; only meaningful behind a reverse proxy that sets it.
-  return (
-    request.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
-    request.headers.get('x-real-ip') ||
-    'unknown'
-  )
+  // Enable only on a private listener behind a proxy that overwrites X-Real-IP.
+  if (process.env.TRUST_PROXY !== '1') return 'direct'
+  const ip = request.headers.get('x-real-ip') ?? ''
+  return isIP(ip) ? ip : 'direct'
 }
 
 // Returns 0 if the attempt is allowed (and records it), else seconds until the window resets.
@@ -62,7 +62,21 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  const body = await request.json().catch(() => ({}))
+  const tooLarge = () => NextResponse.json({ error: 'Login body exceeds 4 KiB' }, { status: 413 })
+  if (Number(request.headers.get('content-length')) > MAX_LOGIN_BYTES) return tooLarge()
+  let bytes = 0
+  const stream = request.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength
+      if (bytes > MAX_LOGIN_BYTES) controller.error(new Error('Login body exceeds limit'))
+      else controller.enqueue(chunk)
+    },
+  }))
+  const body = await new Response(stream).json().catch(() => null)
+  if (bytes > MAX_LOGIN_BYTES) return tooLarge()
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return NextResponse.json({ error: 'Invalid login body' }, { status: 400 })
+  }
   const { password } = body as { password?: string }
 
   try {
@@ -84,8 +98,9 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function DELETE(_request: NextRequest) {
+export async function DELETE(request: NextRequest) {
+  const secure = request.nextUrl.protocol === 'https:' || process.env.NODE_ENV === 'production'
   const response = NextResponse.json({ ok: true })
-  response.headers.set('Set-Cookie', `auth=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`)
+  response.headers.set('Set-Cookie', `auth=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? '; Secure' : ''}`)
   return response
 }

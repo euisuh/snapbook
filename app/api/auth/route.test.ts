@@ -9,6 +9,7 @@ vi.mock('@/lib/auth', () => ({
 }))
 
 beforeAll(() => {
+  process.env.TRUST_PROXY = '1'
   process.env.ADMIN_PASSWORD = 'correct-password'
   process.env.JWT_SECRET = 'test-secret-32chars-for-testing!!'
 })
@@ -47,7 +48,7 @@ describe('POST /api/auth rate limit', () => {
     return new NextRequest('http://localhost/api/auth', {
       method: 'POST',
       body: JSON.stringify({ password }),
-      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip },
+      headers: { 'Content-Type': 'application/json', 'x-real-ip': ip },
     })
   }
 
@@ -83,7 +84,7 @@ describe('POST /api/auth misconfigured', () => {
       new NextRequest('http://localhost/api/auth', {
         method: 'POST',
         body: JSON.stringify({ password: 'x' }),
-        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '192.0.2.50' },
+        headers: { 'Content-Type': 'application/json', 'x-real-ip': '192.0.2.50' },
       })
     )
     expect(res.status).toBe(500)
@@ -100,4 +101,42 @@ describe('DELETE /api/auth', () => {
     const cookie = res.headers.get('Set-Cookie')
     expect(cookie).toContain('auth=;')
   })
+})
+
+it('bounds streamed JSON without trusting Content-Length and rejects null', async () => {
+  const { POST } = await import('./route')
+  const login = (body: string | ReadableStream<Uint8Array>, headers: Record<string, string> = {}) => POST(
+    new NextRequest('http://localhost/api/auth', {
+      method: 'POST', body, duplex: 'half',
+      headers: { 'x-real-ip': '192.0.2.12', ...headers },
+    }),
+  )
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(3072))
+      controller.enqueue(new Uint8Array(3072))
+      controller.close()
+    },
+  })
+  expect((await login(stream, { 'content-length': '1' })).status).toBe(413)
+  expect((await login('{}', { 'content-length': '4097' })).status).toBe(413)
+  expect((await login('null')).status).toBe(400)
+})
+
+it('uses separate buckets for relay peers even if they supply the same IP header', async () => {
+  const { upstreamHeaders } = await import('../../../docker/relay.mjs')
+  const { POST } = await import('./route')
+  const login = (password: string, peer: string) => {
+    const headers = upstreamHeaders({
+      headers: { 'x-real-ip': '203.0.113.15', 'x-forwarded-for': '203.0.113.15', connection: 'x-remove', 'x-remove': 'yes' },
+      socket: { remoteAddress: peer },
+    })
+    expect(headers).toEqual({ 'x-real-ip': peer })
+    return POST(new NextRequest('http://localhost/api/auth', {
+      method: 'POST', body: JSON.stringify({ password }), headers,
+    }))
+  }
+  for (let i = 0; i < 5; i++) expect((await login('wrong', '192.0.2.15')).status).toBe(401)
+  expect((await login('correct-password', '192.0.2.15')).status).toBe(429)
+  expect((await login('correct-password', '192.0.2.16')).status).toBe(200)
 })

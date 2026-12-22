@@ -19,15 +19,34 @@ function makeFakeProc(stdout: string, exitCode: number) {
   return proc as unknown as ChildProcess
 }
 
+vi.hoisted(() => { process.env.INGEST_PROXY = 'http://localhost:3128' })
+
 describe('downloadVideo', () => {
-  afterEach(() => vi.clearAllMocks())
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllEnvs()
+  })
 
   it('resolves with mediaPath on success', async () => {
     const { spawn } = await import('child_process')
     vi.mocked(spawn).mockImplementation(() => makeFakeProc('/data/media/abc123.mp4\n', 0))
     const { downloadVideo } = await import('../ytdlp')
     const result = await downloadVideo('https://instagram.com/reel/test', 'abc123')
+    expect(vi.mocked(spawn).mock.calls[0][1]?.slice(-2)).toEqual(['--', 'https://instagram.com/reel/test'])
     expect(result.mediaPath).toBe('/data/media/abc123.mp4')
+  })
+
+  it('passes only allowlisted environment variables to the downloader', async () => {
+    vi.stubEnv('ADMIN_PASSWORD', 'test-admin-value')
+    vi.stubEnv('JWT_SECRET', 'test-session-value')
+    const { spawn } = await import('child_process')
+    vi.mocked(spawn).mockImplementation(() => makeFakeProc('/data/media/abc123.mp4\n', 0))
+    const { downloadVideo } = await import('../ytdlp')
+    await downloadVideo('https://instagram.com/reel/test', 'abc123')
+    const options = vi.mocked(spawn).mock.calls[0][2]
+    expect(options?.env).toHaveProperty('PATH')
+    expect(options?.env).not.toHaveProperty('ADMIN_PASSWORD')
+    expect(options?.env).not.toHaveProperty('JWT_SECRET')
   })
 
   it('rejects on non-zero exit code', async () => {

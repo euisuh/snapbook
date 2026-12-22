@@ -1,30 +1,42 @@
-import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { ingestedVideos } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
-import { readdir } from 'fs/promises'
-import path from 'path'
+import { ingestedVideos, tips } from '@/lib/db/schema'
+import { eq, ne } from 'drizzle-orm'
+import { mediaRef } from '@/lib/paths'
+import { ingestMediaRefs, removeIngestFiles, tipMediaRefs } from '@/lib/media/cleanup'
+import { NextRequest, NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/admin-auth'
+import { getIngest } from '@/lib/ingest'
 
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await requireAdmin(request)
+  if (denied) return denied
   const { id } = await params
-  const rows = await db.select().from(ingestedVideos).where(eq(ingestedVideos.id, id))
-  if (!rows.length) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  const video = await getIngest(id)
+  return video ? NextResponse.json(video) : NextResponse.json({ error: 'Not found' }, { status: 404 })
+}
 
-  const video = rows[0]
-  let frames: Array<{ path: string; url: string }> = []
-  const framesDir = path.join('/data/frames', id)
-  const files = await readdir(framesDir).catch(() => [])
-  frames = files
-    .filter((f) => f.endsWith('.jpg'))
-    .sort()
-    .map((f) => ({ path: path.join(framesDir, f), url: `/api/media/frames/${id}/${f}` }))
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await requireAdmin(request)
+  if (denied) return denied
+  const { id } = await params
+  const video = db.select().from(ingestedVideos).where(eq(ingestedVideos.id, id)).get()
+  if (!video) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (video.status === 'pending' || video.status === 'processing' || globalThis.snapbookCaptureId === id) {
+    return NextResponse.json({ error: 'Video is processing' }, { status: 409 })
+  }
 
-  return NextResponse.json({
-    ...video,
-    videoUrl: video.mediaPath ? `/api/media/media/${path.basename(video.mediaPath)}` : null,
-    frames,
-  })
+  const refs = ingestMediaRefs(id, video.mediaPath)
+  if (db.select({ id: tips.id }).from(tips).where(eq(tips.videoId, id)).get() ||
+      [...tipMediaRefs()].some((ref) => ref && (refs.has(ref) || ref.startsWith('/data/frames/' + id + '/')))) {
+    return NextResponse.json({ error: 'A tip still references this video or its files' }, { status: 409 })
+  }
+  const otherSources = db.select({ media: ingestedVideos.mediaPath }).from(ingestedVideos)
+    .where(ne(ingestedVideos.id, id)).all()
+  for (const { media } of otherSources) {
+    const ref = media && mediaRef(media)
+    if (ref) refs.delete(ref)
+  }
+  removeIngestFiles(id, refs)
+  db.delete(ingestedVideos).where(eq(ingestedVideos.id, id)).run()
+  return NextResponse.json({ ok: true })
 }
