@@ -57,10 +57,19 @@ export async function DELETE(request: NextRequest, { params }: Context) {
   if (!tip) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const shared = tipMediaRefs(id)
   const sources = ingestSourceRefs()
+  db.delete(tips).where(eq(tips.id, id)).run()
   for (const value of new Set([tip.mediaPath, tip.thumbPath])) {
     const ref = value && mediaRef(value)
-    if (ref && !shared.has(ref) && !sources.has(ref)) removeMedia(ref)
+    if (!ref || shared.has(ref) || sources.has(ref)) continue
+    try {
+      removeMedia(ref)
+    } catch {
+      try {
+        removeMedia(ref)
+      } catch (error) {
+        console.error('Could not remove deleted tip media', ref, error)
+      }
+    }
   }
-  db.delete(tips).where(eq(tips.id, id)).run()
   return NextResponse.json({ ok: true })
 }

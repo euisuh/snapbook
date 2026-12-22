@@ -23,7 +23,7 @@ docker compose up --build
 
 Open http://localhost:3000 and sign in at `/admin/login`. SQLite, uploads,
 frames and thumbnails persist in the `snapbook_data` volume at `/data`.
-A TCP relay publishes the app on loopback. The app stays on an internal
+A small HTTP relay publishes the app on loopback. The app stays on an internal
 network and uses a separate proxy container for video downloads. Use HTTPS if you expose the app through a reverse proxy.
 
 Once the GHCR images are published, use `docker compose pull` followed by
@@ -46,8 +46,8 @@ Uploads accept files up to 100 MiB.
 | `MEDIA_DIR`, `THUMBS_DIR` | `<DATA_DIR>/media`, `<DATA_DIR>/thumbs` | Existing deployments can keep these directory overrides. |
 | `INGEST_PROXY` | Set by Compose | Restricted HTTPS CONNECT proxy. Local video ingest also needs yt-dlp and ffmpeg on `PATH`. |
 | `MAX_VIDEO_SIZE_MB` | `500` | Download limit in MB, integer from 1 to 500. |
-| `NEXT_PUBLIC_URL` | `http://localhost:3000` | Public origin for Open Graph metadata. |
-| `TRUST_PROXY` | `0` | Set to `1` only when all requests arrive through a trusted proxy that overwrites `X-Real-IP`. |
+| `SITE_URL` | `http://localhost:3000` | Public origin for RSS and Open Graph links. Set at runtime and recreate the container to apply changes. |
+| `TRUST_PROXY` | `0` locally, `1` in Compose | Set to `1` only when all requests arrive through a trusted proxy that overwrites `X-Real-IP`. |
 
 For a local video install, use a proxy with the policy in
 [docker/squid.conf](docker/squid.conf) and restrict direct downloader egress.
@@ -67,16 +67,28 @@ If sign-in is required, Snapbook opens the clip and saved timestamp after
 login. Some browsers restrict bookmarklets or clipboard access outside HTTPS
 and localhost.
 
+### Chrome extension
+
+In `chrome://extensions`, enable **Developer mode** and use **Load unpacked**
+to select the [extension](extension/) directory. Open the extension on a
+supported video page, enter your Snapbook address, and choose **Clip current
+moment**. The clipper reads the active tab when invoked and stores the address
+locally. Finish reviewing and saving the frame in Snapbook.
+
 ## Manage and share tips
 
 - In **Recent Tips**, choose **Edit** to change a saved title, notes or categories.
 - In **Ingest History**, choose **Delete** to remove a download and its frames.
   Delete its referencing tips first. Deleting a tip also removes its unshared
   assets. Failed jobs clean up their partial downloads and frames.
+- Share a gallery search by copying its URL. It keeps your category, search
+  text and page.
 - Add `/feed.xml` to an RSS reader, or select a gallery category and use its
   subscription link. Each feed lists up to 50 recent published tips. Set
-  `NEXT_PUBLIC_URL` to the public origin for links in the feed. The public JSON
-  feed is `/api/tips?category=<id>`. IDs are listed in `/api/categories`.
+  `SITE_URL` to the public origin for links in the feed. The public JSON
+  feed is `/api/tips?category=<id>&q=<search>&page=1`. It returns up to 24 tips
+  per page and sends a `Link` header when another page is available. Category
+  IDs are listed in `/api/categories`.
 
 ## Verify
 
@@ -95,9 +107,10 @@ cleanup and RSS.
 
 - Gallery and published tip assets are public. Admin pages, mutations, ingest
   history and unpublished assets require a valid session.
-- Login throttles five attempts per 15 minutes in memory. Direct requests share
-  one bucket. A trusted TLS proxy can supply per-client IPs when configured as
-  described above. Production cookies are `Secure`.
+- Login throttles five attempts per 15 minutes in memory. The Compose relay
+  overwrites `X-Real-IP` with the connecting socket address. Clients that share
+  an address through NAT or an upstream proxy share a bucket. Local installs
+  without a trusted proxy use one bucket. Production cookies are `Secure`.
 - Run one app instance per database. One ingest job runs at a time. Interrupted
   jobs are marked failed on startup and can be submitted again.
 - Ingest accepts supported HTTPS hosts and progressive HTTPS video formats.

@@ -28,17 +28,19 @@ Self-hosted web service for saving and organizing photo-taking tips with their v
 
 ## Architecture
 
-Next.js serves the gallery and admin API. The public pages read SQLite directly. yt-dlp and ffmpeg run as bounded child processes. Compose stores SQLite and media on a volume at `/data`. A TCP relay publishes the web port on host loopback while the app stays on an internal bridge. Ingest reaches allowed video hosts through the HTTPS CONNECT proxy.
+Next.js serves the gallery and admin API. The public pages read SQLite directly. yt-dlp and ffmpeg run as bounded child processes. Compose stores SQLite and media on a volume at `/data`. An HTTP relay publishes the web port on host loopback and sets the login IP from the socket while the app stays on an internal bridge. Ingest reaches allowed video hosts through the HTTPS CONNECT proxy.
 
 ### Route Map
 
 ```
 /                         gallery (public)
 /tips/[id]                tip detail (public)
+/feed.xml                 recent published tips (public RSS)
 /admin                    add tip form (auth required)
 /admin/review/[videoId]   frame review after video ingest (auth required)
 /admin/login              login page
-/api/tips                 GET list, POST create
+/api/tips                 GET paginated list, POST create
+/api/media/[...path]      GET and HEAD for published or admin media
 /api/tips/[id]            GET, PATCH, DELETE
 /api/ingest               GET history, POST URL (admin)
 /api/ingest/[id]          GET status poll (admin)
@@ -76,7 +78,7 @@ One row per saved tip. Can be a standalone screenshot/upload or a frame extracte
 | thumb_path | TEXT | `/data/thumbs/<id>.jpg` |
 | video_id | TEXT FK | → `ingested_videos.id`, nullable |
 | frame_time_ms | INTEGER | Timestamp in source video, nullable |
-| source_url | TEXT | Original URL for reference display, nullable |
+| source_url | TEXT | Canonical public source link, nullable |
 | status | TEXT | `pending` \| `ready` \| `error` |
 | created_at | INTEGER | Unix ms |
 
@@ -113,32 +115,34 @@ Join table (many-to-many).
 
 ### Add a tip from a video
 
-1. Admin submits a supported HTTPS source URL. The desktop bookmarklet can also
+1. Admin submits a supported HTTPS source URL. The bookmarklet and Chrome clipper can also
    prefill the source and current playback time.
 2. The API reserves the single ingest slot and returns a video ID. yt-dlp
    downloads through the restricted CONNECT proxy. ffmpeg extracts up to 100
    scene frames and records each frame's timestamp.
 3. The review screen polls for completion and offers manual capture even if
    scene detection finds no frames. A saved frame keeps its nested media
-   reference, source URL and timestamp.
+   reference, source URL and timestamp. Public links strip private playlist and
+   tracking parameters.
 4. Process errors mark the job `error`. SQLite initialization marks interrupted
    jobs failed so they can be retried by submitting the source again.
 
 ### Add a tip from an upload
 
 The upload API validates supported content and writes files using server-selected
-extensions. It creates image thumbnails before returning media references.
+extensions. It applies camera orientation before re-encoding images and creates
+thumbnails from the resulting pixels.
 Before deleting an ingest, the API checks for saved tips that refer to the video or its files.
-Deleting a tip reclaims its files once no other tips or ingest sources reference them.
+Deleting a tip commits the row deletion before reclaiming files with no remaining references.
 
 Creating or editing a tip and updating its category links run within one SQLite
 transaction.
 
 ### Browse gallery (`/`)
-- Loads all `tips` where `status=ready`, sorted `created_at DESC`
-- Category filter pill tabs: All + each category with at least one tip
+- Loads 24 published tips per page in descending creation order, with category
+  and text filters applied before category links are joined.
+- Category, search and page are shareable URL parameters.
 - Uniform card grid (4:3 thumbnail, title below, category label)
-- Client-side category filter (no full reload)
 
 ### Auth
 - `ADMIN_PASSWORD` env var bcrypt-hashed lazily, stored in module scope

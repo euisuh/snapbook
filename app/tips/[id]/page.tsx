@@ -6,8 +6,6 @@ import { Badge } from '@/components/ui/badge'
 import { mediaUrl } from '@/lib/media-url'
 import { listTips } from '@/lib/tips'
 
-const BASE = process.env.NEXT_PUBLIC_URL ?? 'http://localhost:3000'
-
 export async function generateMetadata({
   params,
 }: {
@@ -16,7 +14,8 @@ export async function generateMetadata({
   const { id } = await params
   const [tip] = listTips({ id })
   if (!tip) return { title: 'Tip not found' }
-  const imageUrl = new URL(mediaUrl(tip.thumbPath ?? tip.mediaPath), BASE).href
+  const origin = process.env.SITE_URL || 'http://localhost:3000'
+  const imageUrl = new URL(mediaUrl(tip.thumbPath ?? tip.mediaPath), origin).href
   return {
     title: `${tip.title} — Snapbook`,
     description: tip.notes ?? undefined,

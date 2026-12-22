@@ -8,9 +8,9 @@ function xml(value: string) {
 }
 
 export function GET(request: NextRequest) {
-  const origin = process.env.NEXT_PUBLIC_URL ?? 'http://localhost:3000'
+  const origin = process.env.SITE_URL || 'http://localhost:3000'
   const categoryId = request.nextUrl.searchParams.get('category') ?? undefined
-  const items = listTips({ categoryId }).slice(0, 50).map((tip) => {
+  const items = listTips({ categoryId, limit: 50 }).map((tip) => {
     const link = xml(new URL('/tips/' + encodeURIComponent(tip.id), origin).href)
     return `<item><title>${xml(tip.title)}</title><link>${link}</link><guid>${link}</guid>
     <description>${xml(xml(tip.notes ?? ''))}</description><pubDate>${new Date(tip.createdAt).toUTCString()}</pubDate></item>`

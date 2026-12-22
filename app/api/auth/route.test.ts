@@ -102,3 +102,41 @@ describe('DELETE /api/auth', () => {
     expect(cookie).toContain('auth=;')
   })
 })
+
+it('bounds streamed JSON without trusting Content-Length and rejects null', async () => {
+  const { POST } = await import('./route')
+  const login = (body: string | ReadableStream<Uint8Array>, headers: Record<string, string> = {}) => POST(
+    new NextRequest('http://localhost/api/auth', {
+      method: 'POST', body, duplex: 'half',
+      headers: { 'x-real-ip': '192.0.2.12', ...headers },
+    }),
+  )
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(3072))
+      controller.enqueue(new Uint8Array(3072))
+      controller.close()
+    },
+  })
+  expect((await login(stream, { 'content-length': '1' })).status).toBe(413)
+  expect((await login('{}', { 'content-length': '4097' })).status).toBe(413)
+  expect((await login('null')).status).toBe(400)
+})
+
+it('uses separate buckets for relay peers even if they supply the same IP header', async () => {
+  const { upstreamHeaders } = await import('../../../docker/relay.mjs')
+  const { POST } = await import('./route')
+  const login = (password: string, peer: string) => {
+    const headers = upstreamHeaders({
+      headers: { 'x-real-ip': '203.0.113.15', 'x-forwarded-for': '203.0.113.15', connection: 'x-remove', 'x-remove': 'yes' },
+      socket: { remoteAddress: peer },
+    })
+    expect(headers).toEqual({ 'x-real-ip': peer })
+    return POST(new NextRequest('http://localhost/api/auth', {
+      method: 'POST', body: JSON.stringify({ password }), headers,
+    }))
+  }
+  for (let i = 0; i < 5; i++) expect((await login('wrong', '192.0.2.15')).status).toBe(401)
+  expect((await login('correct-password', '192.0.2.15')).status).toBe(429)
+  expect((await login('correct-password', '192.0.2.16')).status).toBe(200)
+})

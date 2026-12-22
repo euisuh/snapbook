@@ -211,3 +211,84 @@ it('publishes category RSS with escaped text and excludes unpublished tips', asy
   db.update(tips).set({ status: 'pending' }).where(eq(tips.id, 'feed-tip')).run()
   expect(await feed(req('/feed.xml')).text()).not.toContain('Light &amp; shadow')
 })
+
+it('rotates EXIF orientation into stored pixels and removes metadata', async () => {
+  const jpeg = await sharp({ create: { width: 40, height: 20, channels: 3, background: 'red' } })
+    .jpeg().withMetadata({ orientation: 6 }).toBuffer()
+  const form = new FormData()
+  form.set('file', new File([new Uint8Array(jpeg)], 'portrait.jpg', { type: 'image/jpeg' }))
+  const result = await upload(req('/api/upload', { method: 'POST', auth: true, form }))
+  expect(result.status).toBe(201)
+  const { mediaUrl } = await result.json()
+  const stored = await getMedia(mediaUrl, { auth: true })
+  const metadata = await sharp(Buffer.from(await stored.arrayBuffer())).metadata()
+  expect(metadata).toMatchObject({ width: 20, height: 40 })
+  expect(metadata.exif).toBeUndefined()
+})
+
+it('bounds API and RSS results before joining categories and filters across the library', async () => {
+  const selected = db.select().from(categories).limit(2).all()
+  const origin = 'https://photos.example'
+  const { GET: feed } = await import('../feed.xml/route')
+  vi.stubEnv('SITE_URL', origin)
+  try {
+    for (let i = 0; i < 54; i++) {
+      const id = 'page-' + String(i).padStart(2, '0')
+      db.insert(tips).values({ id, title: 'Éclairage 100%', mediaType: 'screenshot',
+        mediaPath: '/data/media/page.jpg', createdAt: 20, status: i === 53 ? 'pending' : 'ready',
+      }).run()
+      db.insert(tipCategories).values(selected.map((category) => ({ tipId: id, categoryId: category.id }))).run()
+    }
+    const path = '/api/tips?category=' + selected[0].id + '&q=' + encodeURIComponent('éclairage 100%')
+    const first = await listTips(req(path))
+    const firstPage = await first.json()
+    expect(firstPage).toHaveLength(24)
+    expect(firstPage[23]).toMatchObject({ id: 'page-23', categories: expect.any(Array) })
+    expect(firstPage[23].categories).toHaveLength(2)
+    expect(first.headers.get('link')).toContain('page=2>; rel="next"')
+    expect((await (await listTips(req(path + '&page=2'))).json())[0].id).toBe('page-24')
+    const third = await listTips(req(path + '&page=3'))
+    expect(await third.json()).toHaveLength(5)
+    expect(third.headers.has('link')).toBe(false)
+    const xml = await feed(req('/feed.xml?category=' + selected[0].id)).text()
+    expect(xml.match(/<item>/g)).toHaveLength(50)
+    expect(xml).toContain('<guid>https://photos.example/tips/page-00</guid>')
+    expect(xml).not.toContain('/tips/page-50')
+    vi.stubEnv('SITE_URL', 'https://new.example')
+    expect(await feed(req('/feed.xml')).text()).toContain('https://new.example/tips/page-00')
+  } finally {
+    vi.stubEnv('SITE_URL', undefined)
+  }
+})
+
+it('cleans source URLs during publication and on reads of legacy tips', async () => {
+  const sourceUrl = 'https://www.youtube.com/watch?v=public&list=private&si=tracked#fragment'
+  const response = await save(req('/api/tips', { method: 'POST', auth: true, json: {
+    title: 'Privacy sample', mediaType: 'screenshot', mediaPath: '/data/media/sample.jpg', frameTimeMs: 6200, sourceUrl,
+  } }))
+  expect(response.status).toBe(201)
+  const { id } = await response.json()
+  const { GET } = await import('./tips/[id]/route')
+  const clean = 'https://www.youtube.com/watch?v=public&t=6'
+  expect(db.select().from(tips).where(eq(tips.id, id)).get()?.sourceUrl).toBe(clean)
+  db.update(tips).set({ sourceUrl }).where(eq(tips.id, id)).run()
+  const legacy = await GET(req('/api/tips/' + id), { params: Promise.resolve({ id }) })
+  expect((await legacy.json()).sourceUrl).toBe(clean)
+})
+
+it('keeps published media when the database refuses to delete the tip', async () => {
+  const id = 'delete-failure'
+  const mediaPath = '/data/media/delete-failure.jpg'
+  const file = path.join(data, 'custom-media', 'delete-failure.jpg')
+  await writeFile(file, 'fixture')
+  db.insert(tips).values({ id, title: 'Retain on failure', mediaType: 'screenshot', mediaPath, createdAt: 1 }).run()
+  const failure = vi.spyOn(db, 'delete').mockImplementationOnce(() => { throw new Error('SQLITE_BUSY') })
+  try {
+    await expect(deleteTip(req('/api/tips/' + id, { method: 'DELETE', auth: true }), {
+      params: Promise.resolve({ id }),
+    })).rejects.toThrow('SQLITE_BUSY')
+    expect(await (await getMedia('/api/media/media/delete-failure.jpg')).text()).toBe('fixture')
+  } finally {
+    failure.mockRestore()
+  }
+})

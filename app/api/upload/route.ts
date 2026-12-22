@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
     if (image) {
       const decoded = sharp(buffer, { limitInputPixels: 40_000_000 })
       if ((await decoded.metadata()).format !== expected) throw new Error('Wrong format')
-      await decoded.toFile(storedPath)
+      await decoded.autoOrient().toFile(storedPath)
       await generateThumbnail(storedPath, id)
     } else {
       if (buffer.toString('ascii', 4, 8) !== 'ftyp' ||

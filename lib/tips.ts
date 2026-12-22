@@ -1,16 +1,39 @@
-import { and, asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, exists, inArray, or, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { categories, tips, tipCategories } from '@/lib/db/schema'
 import { mediaRef } from '@/lib/paths'
+import { publicSourceUrl } from '@/lib/source-video'
 
-export function listTips({ categoryId, id }: { categoryId?: string; id?: string } = {}) {
+type Filters = { categoryId?: string; id?: string; query?: string }
+const PAGE_SIZE = 24
+
+export function pageNumber(value: unknown) {
+  const page = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : 1
+  return Number.isSafeInteger(page * PAGE_SIZE) && page > 0 ? page : 1
+}
+
+export function tipPage({ page, ...filters }: Filters & { page: number }) {
+  const items = listTips({ ...filters, limit: PAGE_SIZE + 1, offset: (page - 1) * PAGE_SIZE })
+  return { items: items.slice(0, PAGE_SIZE), hasNext: items.length > PAGE_SIZE }
+}
+
+export function listTips({ categoryId, id, query, limit = PAGE_SIZE, offset = 0 }: Filters & {
+  limit?: number; offset?: number
+} = {}) {
+  const term = query?.toLowerCase()
+  const page = db.select({ id: tips.id }).from(tips)
+    .where(and(eq(tips.status, 'ready'), sql`valid_media_ref(${tips.mediaPath}) = 1`, id ? eq(tips.id, id) : undefined,
+      categoryId ? exists(db.select({ id: tipCategories.tipId }).from(tipCategories)
+        .where(and(eq(tipCategories.tipId, tips.id), eq(tipCategories.categoryId, categoryId)))) : undefined,
+      term ? or(sql`instr(casefold(${tips.title}), ${term}) > 0`,
+        sql`instr(casefold(${tips.notes}), ${term}) > 0`) : undefined))
+    .orderBy(desc(tips.createdAt), asc(tips.id)).limit(limit).offset(offset)
+
   const rows = db.select({ tip: tips, category: categories }).from(tips)
     .leftJoin(tipCategories, eq(tips.id, tipCategories.tipId))
     .leftJoin(categories, eq(categories.id, tipCategories.categoryId))
-    .where(and(eq(tips.status, 'ready'), id ? eq(tips.id, id) : undefined,
-      categoryId ? eq(tips.id, db.select({ id: tipCategories.tipId }).from(tipCategories)
-        .where(and(eq(tipCategories.tipId, tips.id), eq(tipCategories.categoryId, categoryId)))) : undefined))
-    .orderBy(desc(tips.createdAt), asc(categories.name)).all()
+    .where(inArray(tips.id, page))
+    .orderBy(desc(tips.createdAt), asc(tips.id), asc(categories.name)).all()
 
   const results = new Map<string, typeof tips.$inferSelect & { categories: (typeof categories.$inferSelect)[] }>()
   for (const { tip, category } of rows) {
@@ -18,7 +41,8 @@ export function listTips({ categoryId, id }: { categoryId?: string; id?: string 
     if (!result) {
       const mediaPath = mediaRef(tip.mediaPath)
       if (!mediaPath) continue
-      result = { ...tip, mediaPath, thumbPath: tip.thumbPath && mediaRef(tip.thumbPath), categories: [] }
+      result = { ...tip, mediaPath, thumbPath: tip.thumbPath && mediaRef(tip.thumbPath),
+        sourceUrl: publicSourceUrl(tip.sourceUrl, tip.frameTimeMs), categories: [] }
       results.set(tip.id, result)
     }
     if (category) result.categories.push(category)

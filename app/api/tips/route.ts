@@ -3,11 +3,21 @@ import { requireAdmin } from '@/lib/admin-auth'
 import { db } from '@/lib/db'
 import { tips, tipCategories } from '@/lib/db/schema'
 import { createId } from '@paralleldrive/cuid2'
-import { constraintError, listTips, validCategoryIds } from '@/lib/tips'
+import { constraintError, pageNumber, tipPage, validCategoryIds } from '@/lib/tips'
 import { mediaRef } from '@/lib/paths'
+import { publicSourceUrl } from '@/lib/source-video'
 
 export async function GET(request: NextRequest) {
-  return NextResponse.json(listTips({ categoryId: request.nextUrl.searchParams.get('category') ?? undefined }))
+  const params = request.nextUrl.searchParams
+  const page = pageNumber(params.get('page'))
+  const { items, hasNext } = tipPage({ page, categoryId: params.get('category') ?? undefined, query: params.get('q') ?? undefined })
+  const headers = new Headers()
+  if (hasNext) {
+    const next = new URLSearchParams(params)
+    next.set('page', String(page + 1))
+    headers.set('Link', `</api/tips?${next}>; rel="next"`)
+  }
+  return NextResponse.json(items, { headers })
 }
 
 export async function POST(request: NextRequest) {
@@ -19,6 +29,7 @@ export async function POST(request: NextRequest) {
     Partial<typeof tips.$inferInsert> & { categoryIds?: string[] }
   const media = typeof mediaPath === 'string' ? mediaRef(mediaPath) : null
   const thumb = typeof thumbPath === 'string' ? mediaRef(thumbPath) : null
+  const source = publicSourceUrl(sourceUrl, frameTimeMs)
   if (typeof title !== 'string' || !title.trim() ||
       !mediaType || !tips.mediaType.enumValues.includes(mediaType) ||
       !media || !/^\/data\/(media|frames)\//.test(media) ||
@@ -26,7 +37,7 @@ export async function POST(request: NextRequest) {
       (notes != null && typeof notes !== 'string') ||
       (videoId != null && typeof videoId !== 'string') ||
       (frameTimeMs != null && (!Number.isSafeInteger(frameTimeMs) || frameTimeMs < 0)) ||
-      (sourceUrl != null && (typeof sourceUrl !== 'string' || !['http:', 'https:'].includes(URL.parse(sourceUrl)?.protocol ?? ''))) ||
+      (sourceUrl != null && !source) ||
       !validCategoryIds(categoryIds)) {
     return NextResponse.json({ error: 'Invalid tip fields' }, { status: 400 })
   }
@@ -36,7 +47,7 @@ export async function POST(request: NextRequest) {
     db.transaction((tx) => {
       tx.insert(tips).values({
         id, title: title.trim(), notes, mediaType, mediaPath: media, thumbPath: thumb,
-        videoId, frameTimeMs, sourceUrl, status: 'ready', createdAt: Date.now(),
+        videoId, frameTimeMs, sourceUrl: source, status: 'ready', createdAt: Date.now(),
       }).run()
       if (categoryIds.length) {
         tx.insert(tipCategories).values(categoryIds.map((categoryId) => ({ tipId: id, categoryId }))).run()

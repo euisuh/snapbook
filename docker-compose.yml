@@ -10,7 +10,9 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set (see .env.example)}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set to 32+ random chars (see .env.example)}
       INGEST_PROXY: http://ingest-proxy:3128
-      TRUST_PROXY: ${TRUST_PROXY:-0}
+      TRUST_PROXY: '1'
+      SITE_URL: ${SITE_URL:-http://localhost:3000}
+      MAX_VIDEO_SIZE_MB: ${MAX_VIDEO_SIZE_MB:-500}
     networks:
       - ingest
     depends_on:

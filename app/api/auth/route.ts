@@ -17,6 +17,7 @@ const COOKIE_OPTIONS = [
 const MAX_ATTEMPTS = 5
 const WINDOW_MS = 15 * 60 * 1000
 const MAX_TRACKED_IPS = 10_000
+const MAX_LOGIN_BYTES = 4 * 1024
 // Map keeps insertion order, and every entry gets the same window length, so the first
 // entry always has the earliest resetAt. That makes pruning and eviction O(1) amortized.
 const attempts = new Map<string, { count: number; resetAt: number }>()
@@ -61,7 +62,21 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  const body = await request.json().catch(() => ({}))
+  const tooLarge = () => NextResponse.json({ error: 'Login body exceeds 4 KiB' }, { status: 413 })
+  if (Number(request.headers.get('content-length')) > MAX_LOGIN_BYTES) return tooLarge()
+  let bytes = 0
+  const stream = request.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength
+      if (bytes > MAX_LOGIN_BYTES) controller.error(new Error('Login body exceeds limit'))
+      else controller.enqueue(chunk)
+    },
+  }))
+  const body = await new Response(stream).json().catch(() => null)
+  if (bytes > MAX_LOGIN_BYTES) return tooLarge()
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return NextResponse.json({ error: 'Invalid login body' }, { status: 400 })
+  }
   const { password } = body as { password?: string }
 
   try {

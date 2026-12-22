@@ -4,7 +4,7 @@ import * as schema from './schema'
 import { seedCategories } from './seed'
 import path from 'path'
 import fs from 'fs'
-import { DATA_DIR } from '@/lib/paths'
+import { DATA_DIR, mediaRef } from '@/lib/paths'
 
 const DB_PATH = process.env.DATABASE_URL ?? path.join(DATA_DIR, 'db.sqlite')
 
@@ -56,6 +56,8 @@ function initDb() {
   sqlite.pragma('busy_timeout = 5000') // parallel `next build` workers open the DB at once
   sqlite.pragma('journal_mode = WAL')
   sqlite.pragma('foreign_keys = ON')
+  sqlite.function('casefold', { deterministic: true }, (value: string | null) => value?.toLowerCase() ?? '')
+  sqlite.function('valid_media_ref', { deterministic: true }, (value: string) => Number(mediaRef(value) !== null))
   createTables(sqlite)
 
   if (process.env.NEXT_PHASE !== 'phase-production-build') {
