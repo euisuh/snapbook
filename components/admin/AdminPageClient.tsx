@@ -8,24 +8,26 @@ import { Button } from '@/components/ui/button'
 import AddTipForm from '@/components/admin/AddTipForm'
 import type { TipWithCategories } from '@/types/tip'
 
-async function loadTips(): Promise<TipWithCategories[]> {
-  const res = await fetch('/api/tips')
+async function loadTips(page: number) {
+  const res = await fetch(`/api/tips?page=${page}`)
   if (!res.ok) throw new Error('Failed to load tips')
-  return res.json()
+  return { tips: await res.json() as TipWithCategories[], page, hasNext: res.headers.has('Link') }
 }
 
 export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeMs: number }) {
   const [editing, setEditing] = useState<TipWithCategories | null>(null)
-  const [tips, setTips] = useState<TipWithCategories[]>([])
+  const [{ tips, page, hasNext }, setTipPage] = useState<{ tips: TipWithCategories[]; page: number; hasNext: boolean }>({
+    tips: [], page: 1, hasNext: false,
+  })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set())
 
-  const fetchTips = useCallback(async () => {
+  const fetchTips = useCallback(async (page: number) => {
     setLoading(true)
     setError(null)
     try {
-      setTips(await loadTips())
+      setTipPage(await loadTips(page))
     } catch {
       setError('Could not load tips.')
     } finally {
@@ -35,8 +37,8 @@ export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeM
 
   useEffect(() => {
     // loading is already true and error null on mount
-    loadTips()
-      .then(setTips)
+    loadTips(1)
+      .then(setTipPage)
       .catch(() => setError('Could not load tips.'))
       .finally(() => setLoading(false))
   }, [])
@@ -46,7 +48,7 @@ export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeM
     try {
       const res = await fetch(`/api/tips/${id}`, { method: 'DELETE' })
       if (!res.ok) throw new Error('Delete failed')
-      setTips((prev) => prev.filter((t) => t.id !== id))
+      await fetchTips(tips.length === 1 && page > 1 ? page - 1 : page)
       toast.success('Tip deleted')
     } catch {
       toast.error('Failed to delete tip')
@@ -87,9 +89,9 @@ export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeM
           {editing
             ? <AddTipForm key={editing.id} tip={editing} onCancel={() => setEditing(null)} onSuccess={() => {
               setEditing(null)
-              fetchTips()
+              fetchTips(page)
             }} />
-            : <AddTipForm clip={clip} timeMs={timeMs} onSuccess={fetchTips} />}
+            : <AddTipForm clip={clip} timeMs={timeMs} onSuccess={() => fetchTips(1)} />}
 
         </section>
 
@@ -131,6 +133,16 @@ export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeM
                 </li>
               ))}
             </ul>
+          )}
+
+          {!loading && (page > 1 || hasNext) && (
+            <nav aria-label="Tip pages" className="mt-4 flex items-center gap-3 text-sm">
+              {page > 1 && <Button variant="outline" size="sm" disabled={deletingIds.size > 0}
+                onClick={() => fetchTips(page - 1)}>Previous</Button>}
+              <span>Page {page}</span>
+              {hasNext && <Button variant="outline" size="sm" disabled={deletingIds.size > 0}
+                onClick={() => fetchTips(page + 1)}>Next</Button>}
+            </nav>
           )}
         </section>
       </div>
