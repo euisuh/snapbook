@@ -20,7 +20,7 @@ describe('middleware', () => {
 
   it('returns 500 instead of falling back when JWT_SECRET is missing', async () => {
     delete process.env.JWT_SECRET
-    const { middleware } = await import('./middleware')
+    const { proxy: middleware } = await import('./proxy')
     const res = await middleware(req('/api/tips', 'POST', 'some.jwt.token'))
     expect(res.status).toBe(500)
     expect((await res.json()).error).toContain('JWT_SECRET')
@@ -32,14 +32,14 @@ describe('middleware', () => {
     const forged = await new SignJWT({ role: 'admin' })
       .setProtectedHeader({ alg: 'HS256' })
       .sign(new TextEncoder().encode('dev-secret-change-me-in-production'))
-    const { middleware } = await import('./middleware')
+    const { proxy: middleware } = await import('./proxy')
     const res = await middleware(req('/api/tips', 'POST', forged))
     expect(res.status).toBe(401)
   })
 
   it('requires auth to create a category', async () => {
     process.env.JWT_SECRET = SECRET
-    const { middleware } = await import('./middleware')
+    const { proxy: middleware } = await import('./proxy')
     expect((await middleware(req('/api/categories', 'POST'))).status).toBe(401)
     expect((await middleware(req('/api/categories', 'GET'))).headers.get('x-middleware-next')).toBe('1')
   })
@@ -47,9 +47,19 @@ describe('middleware', () => {
   it('lets a valid token through when JWT_SECRET is set', async () => {
     process.env.JWT_SECRET = SECRET
     const { signToken } = await import('@/lib/auth')
-    const { middleware } = await import('./middleware')
+    const { proxy: middleware } = await import('./proxy')
     const res = await middleware(req('/api/tips', 'POST', await signToken()))
     expect(res.status).toBe(200)
     expect(res.headers.get('x-middleware-next')).toBe('1')
   })
+})
+
+it('preserves the source and timestamp through the login redirect without a cookie', async () => {
+  const { proxy } = await import('./proxy')
+  const clip = '/admin?clip=https%3A%2F%2Fyoutu.be%2Fcamera&timeMs=4200'
+  const response = await proxy(req(clip))
+  expect(response.status).toBe(307)
+  const redirect = new URL(response.headers.get('location')!)
+  expect(redirect.pathname).toBe('/admin/login')
+  expect(redirect.searchParams.get('next')).toBe(clip)
 })

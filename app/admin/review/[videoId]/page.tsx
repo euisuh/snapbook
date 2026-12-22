@@ -1,27 +1,21 @@
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import FrameReview from '@/components/admin/FrameReview'
-
-interface IngestData {
-  id: string
-  sourceUrl: string
-  status: string
-  errorMsg: string | null
-  createdAt: number
-  videoUrl: string | null
-  frames: Array<{ path: string; url: string }>
-}
+import { requireAdminPage } from '@/lib/admin-auth'
+import { getIngest } from '@/lib/ingest'
 
 export default async function ReviewPage({
-  params,
+  params, searchParams,
 }: {
   params: Promise<{ videoId: string }>
+  searchParams: Promise<{ timeMs?: string }>
 }) {
+  await requireAdminPage()
   const { videoId } = await params
-  const BASE = process.env.NEXT_PUBLIC_URL ?? 'http://localhost:3000'
-  const res = await fetch(`${BASE}/api/ingest/${videoId}`, { cache: 'no-store' })
-  if (!res.ok) notFound()
-  const data: IngestData = await res.json()
+  const data = await getIngest(videoId)
+  if (!data) notFound()
+  const timeMs = Number((await searchParams).timeMs)
+  const initialTimeMs = Number.isSafeInteger(timeMs) && timeMs >= 0 ? timeMs : 0
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-8">
@@ -29,14 +23,16 @@ export default async function ReviewPage({
         <Link href="/admin" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
           ← Admin
         </Link>
-        <h1 className="text-xl font-semibold">Review: {data.sourceUrl}</h1>
+        <h1 className="text-xl font-semibold break-all">Review: {data.sourceUrl}</h1>
       </div>
       <FrameReview
         videoId={videoId}
         initialStatus={data.status}
         initialFrames={data.frames}
+        initialError={data.errorMsg}
         sourceUrl={data.sourceUrl}
-        videoUrl={data.videoUrl}
+        initialVideoUrl={data.videoUrl}
+        initialTimeMs={initialTimeMs}
       />
     </div>
   )

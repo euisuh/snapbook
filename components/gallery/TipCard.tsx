@@ -1,5 +1,6 @@
 'use client'
 
+import { mediaUrl } from '@/lib/media-url'
 import { useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -13,9 +14,9 @@ interface TipCardProps {
 
 export default function TipCard({ tip }: TipCardProps) {
   const [imgError, setImgError] = useState(false)
-  const thumbSrc = tip.thumbPath
-    ? `/api/media/thumbs/${tip.thumbPath.split('/').pop()}`
-    : `/api/media/media/${tip.mediaPath.split('/').pop()}`
+  const thumbSrc = mediaUrl(tip.thumbPath ?? tip.mediaPath)
+
+  const video = !tip.thumbPath && tip.mediaPath.startsWith('/data/media/') && /\.(mp4|mov)$/i.test(tip.mediaPath)
 
   return (
     <Link href={`/tips/${tip.id}`} className="block group">
@@ -25,11 +26,14 @@ export default function TipCard({ tip }: TipCardProps) {
             <div className="absolute inset-0 flex items-center justify-center bg-zinc-100 text-zinc-400 text-xs">
               No image
             </div>
+          ) : video ? (
+            <video src={thumbSrc} aria-label={tip.title} preload="metadata" muted className="h-full w-full object-cover" />
           ) : (
             <Image
               src={thumbSrc}
               alt={tip.title}
               fill
+              unoptimized
               className="object-cover"
               sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 25vw"
               onError={() => setImgError(true)}

@@ -8,6 +8,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./vitest.setup.ts'],
     globals: true,
+    env: { DATABASE_URL: ':memory:' },
     // next build copies sources into .next/standalone; don't run those copies
     exclude: [...configDefaults.exclude, '.next/**'],
   },

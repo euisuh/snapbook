@@ -26,7 +26,11 @@ export default function LoginPage() {
       })
 
       if (response.ok) {
-        router.push('/admin')
+        const next = new URLSearchParams(window.location.search).get('next')
+        const target = next?.startsWith('/admin') ? URL.parse(next, window.location.origin) : null
+        router.push(target?.origin === window.location.origin &&
+          (target.pathname === '/admin' || target.pathname.startsWith('/admin/'))
+          ? target.pathname + target.search : '/admin')
       } else if (response.status === 401) {
         setError('Invalid password')
       } else {

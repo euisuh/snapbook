@@ -14,7 +14,8 @@ async function loadTips(): Promise<TipWithCategories[]> {
   return res.json()
 }
 
-export default function AdminPageClient() {
+export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeMs: number }) {
+  const [editing, setEditing] = useState<TipWithCategories | null>(null)
   const [tips, setTips] = useState<TipWithCategories[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -82,8 +83,14 @@ export default function AdminPageClient() {
 
         {/* Add tip form */}
         <section>
-          <h2 className="text-lg font-medium mb-4">Add Tip</h2>
-          <AddTipForm onSuccess={fetchTips} />
+          <h2 className="text-lg font-medium mb-4">{editing ? 'Edit Tip' : 'Add Tip'}</h2>
+          {editing
+            ? <AddTipForm key={editing.id} tip={editing} onCancel={() => setEditing(null)} onSuccess={() => {
+              setEditing(null)
+              fetchTips()
+            }} />
+            : <AddTipForm clip={clip} timeMs={timeMs} onSuccess={fetchTips} />}
+
         </section>
 
         {/* Recent tips list */}
@@ -110,11 +117,12 @@ export default function AdminPageClient() {
                   className="flex items-center justify-between gap-4 px-4 py-3 bg-white hover:bg-gray-50 transition-colors"
                 >
                   <span className="text-sm truncate">{tip.title}</span>
+                  <Button variant="outline" size="sm" onClick={() => setEditing(tip)}>Edit</Button>
                   <Button
                     variant="ghost"
                     size="sm"
                     aria-label={`Delete "${tip.title}"`}
-                    disabled={deletingIds.has(tip.id)}
+                    disabled={editing?.id === tip.id || deletingIds.has(tip.id)}
                     onClick={() => handleDelete(tip.id)}
                     className="shrink-0 text-gray-400 hover:text-red-600"
                   >

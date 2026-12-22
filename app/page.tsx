@@ -1,18 +1,20 @@
 import Link from 'next/link'
 import GalleryClient from '@/components/gallery/GalleryClient'
-import type { TipWithCategories } from '@/types/tip'
-import type { Category } from '@/lib/db/schema'
+import { connection } from 'next/server'
+import { pageNumber, tipPage } from '@/lib/tips'
+import { db } from '@/lib/db'
+import { categories as categoryTable } from '@/lib/db/schema'
 
-const BASE_URL = process.env.NEXT_PUBLIC_URL ?? 'http://localhost:3000'
-
-export default async function Home() {
-  const [tipsRes, categoriesRes] = await Promise.all([
-    fetch(`${BASE_URL}/api/tips`, { cache: 'no-store' }),
-    fetch(`${BASE_URL}/api/categories`, { cache: 'no-store' }),
-  ])
-
-  const tips: TipWithCategories[] = tipsRes.ok ? await tipsRes.json() : []
-  const categories: Category[] = categoriesRes.ok ? await categoriesRes.json() : []
+export default async function Home({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  await connection()
+  const params = await searchParams
+  const categoryId = typeof params.category === 'string' ? params.category : undefined
+  const query = typeof params.q === 'string' ? params.q : undefined
+  const page = pageNumber(params.page)
+  const { items, hasNext } = tipPage({ categoryId, query, page })
+  const categories = db.select().from(categoryTable).orderBy(categoryTable.name).all()
 
   return (
     <div className="min-h-screen bg-white">
@@ -31,7 +33,7 @@ export default async function Home() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
-        <GalleryClient tips={tips} categories={categories} />
+        <GalleryClient tips={items} categories={categories} selectedId={categoryId} query={query} page={page} hasNext={hasNext} />
       </main>
     </div>
   )

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Clip to Snapbook</title>
+<style>
+  body { width: 18em; padding: 0.75em; font: 14px system-ui; }
+  input, button { display: block; margin-top: 0.5em; }
+  input { box-sizing: border-box; width: 100%; }
+  p:empty { display: none; }
+</style>
+<form>
+  <label for="origin">Snapbook address</label>
+  <input id="origin" type="url" required value="http://localhost:3000">
+  <button>Clip current moment</button>
+  <p role="status"></p>
+</form>
+<script type="module" src="popup.mjs"></script>
+</html>

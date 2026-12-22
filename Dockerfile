@@ -1,74 +1,33 @@
-# Stage 1: deps - Install dependencies and build tools
-FROM node:20-slim AS deps
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 
-# Install system build dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-pip make g++ ffmpeg \
+FROM ${NODE_IMAGE} AS ingest-proxy
+RUN apt-get update && apt-get install -y --no-install-recommends squid \
     && rm -rf /var/lib/apt/lists/*
+COPY docker/squid.conf /etc/squid/squid.conf
+CMD ["squid", "-N", "-f", "/etc/squid/squid.conf"]
 
-# Install yt-dlp
-RUN pip3 install yt-dlp --break-system-packages
-
+FROM ${NODE_IMAGE} AS builder
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-
-# Copy package files
 COPY package.json package-lock.json ./
-
-# Install Node dependencies
 RUN npm ci
-
-# Stage 2: builder - Build the Next.js application
-FROM node:20-slim AS builder
-
-# Copy system binaries from deps stage
-COPY --from=deps /usr/bin/ffmpeg /usr/bin/ffmpeg
-COPY --from=deps /usr/local/bin/yt-dlp /usr/local/bin/yt-dlp
-COPY --from=deps /usr/bin/python3 /usr/bin/python3
-
-WORKDIR /app
-
-# Copy node_modules from deps stage
-COPY --from=deps /app/node_modules ./node_modules
-
-# Copy source code
 COPY . .
-
-# Disable Next.js telemetry
 ENV NEXT_TELEMETRY_DISABLED=1
-
-# Build the application
 RUN npm run build
 
-# Stage 3: runner - Production runtime
-FROM node:20-slim AS runner
-
-# Install runtime system dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-pip ffmpeg \
+FROM ${NODE_IMAGE} AS runner
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 python3-pip ffmpeg \
     && rm -rf /var/lib/apt/lists/*
-
-# Install yt-dlp
-RUN pip3 install yt-dlp --break-system-packages
-
+COPY docker/requirements.txt /tmp/snapbook-requirements.txt
+RUN pip3 install --break-system-packages --no-cache-dir --no-deps --only-binary=:all: --require-hashes -r /tmp/snapbook-requirements.txt
 WORKDIR /app
-
-# Copy built application from builder stage
 COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 COPY --from=builder --chown=node:node /app/public ./public
-
-# Create data directory for volumes, owned by the unprivileged runtime user
+COPY docker/relay.mjs ./relay.mjs
 RUN mkdir -p /data && chown node:node /data
-
-# Set production environment variables
-ENV NODE_ENV=production
-ENV NEXT_TELEMETRY_DISABLED=1
-ENV PORT=3000
-ENV HOSTNAME=0.0.0.0
-
+ENV DATA_DIR=/data NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 EXPOSE 3000
-
-# Run as the non-root `node` user (uid 1000) shipped with the base image
 USER node
-
 CMD ["node", "server.js"]
