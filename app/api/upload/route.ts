@@ -1,40 +1,67 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { mkdir, writeFile } from 'fs/promises'
-import path from 'path'
+import { requireAdmin } from '@/lib/admin-auth'
+import { mkdir, writeFile, rm } from 'node:fs/promises'
+import path from 'node:path'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { createId } from '@paralleldrive/cuid2'
+import sharp from 'sharp'
 import { generateThumbnail } from '@/lib/media/thumbnail'
+import { MEDIA_DIR, THUMBS_DIR } from '@/lib/paths'
+import { mediaUrl } from '@/lib/media-url'
 
-const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime'])
+const formats = {
+  'image/jpeg': ['jpg', 'jpeg'], 'image/png': ['png', 'png'], 'image/webp': ['webp', 'webp'],
+  'video/mp4': ['mp4', 'isom'], 'video/quicktime': ['mov', 'qt  '],
+} as const
 const MAX_BYTES = 100 * 1024 * 1024
 
 export async function POST(request: NextRequest) {
+  const denied = await requireAdmin(request)
+  if (denied) return denied
   const formData = await request.formData().catch(() => null)
   if (!formData) return NextResponse.json({ error: 'Invalid form data' }, { status: 400 })
 
-  const file = formData.get('file') as File | null
-  if (!file) return NextResponse.json({ error: 'file required' }, { status: 400 })
-  if (!ALLOWED_TYPES.has(file.type)) return NextResponse.json({ error: 'Unsupported file type' }, { status: 400 })
+  const file = formData.get('file')
+  if (!(file instanceof File)) return NextResponse.json({ error: 'file required' }, { status: 400 })
+  if (!Object.hasOwn(formats, file.type)) return NextResponse.json({ error: 'Unsupported file type' }, { status: 400 })
   if (file.size > MAX_BYTES) return NextResponse.json({ error: 'File too large (max 100MB)' }, { status: 400 })
 
-  const mediaDir = process.env.MEDIA_DIR ?? '/data/media'
-  await mkdir(mediaDir, { recursive: true })
-
+  const [ext, expected] = formats[file.type as keyof typeof formats]
+  const image = file.type.startsWith('image/')
   const id = createId()
-  const ext = file.name.split('.').pop() ?? 'jpg'
-  const mediaPath = path.join(mediaDir, `${id}.${ext}`)
+  const name = `${id}.${ext}`
+  const storedPath = path.join(MEDIA_DIR, name)
+  const tempPath = path.join(MEDIA_DIR, `${id}.upload`)
   const buffer = Buffer.from(await file.arrayBuffer())
-  await writeFile(mediaPath, buffer)
-
-  let thumbPath: string | null = null
-  if (file.type.startsWith('image/')) {
-    thumbPath = await generateThumbnail(mediaPath, id).catch(() => null)
+  await mkdir(MEDIA_DIR, { recursive: true })
+  try {
+    if (image) {
+      const decoded = sharp(buffer, { limitInputPixels: 40_000_000 })
+      if ((await decoded.metadata()).format !== expected) throw new Error('Wrong format')
+      await decoded.toFile(storedPath)
+      await generateThumbnail(storedPath, id)
+    } else {
+      if (buffer.toString('ascii', 4, 8) !== 'ftyp' ||
+          (buffer.toString('ascii', 8, 12) === 'qt  ') !== (ext === 'mov')) throw new Error('Wrong format')
+      await writeFile(tempPath, buffer)
+      await promisify(execFile)('ffmpeg', [
+        '-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file', '-f', 'mov',
+        '-i', tempPath, '-map', '0:v:0', '-frames:v', '1', '-f', 'null', '-',
+      ], { timeout: 30_000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 })
+      await writeFile(storedPath, buffer)
+    }
+  } catch {
+    await Promise.all([rm(storedPath, { force: true }), rm(path.join(THUMBS_DIR, `${id}.jpg`), { force: true })])
+    return NextResponse.json({ error: 'Could not validate or process file' }, { status: 400 })
+  } finally {
+    if (!image) await rm(tempPath, { force: true })
   }
 
-  const mediaType = file.type.startsWith('video/') ? 'video_frame' : 'screenshot'
-
+  const mediaPath = `/data/media/${name}`
+  const thumbPath = image ? `/data/thumbs/${id}.jpg` : null
   return NextResponse.json({
-    id, mediaPath, thumbPath, mediaType,
-    mediaUrl: `/api/media/media/${id}.${ext}`,
-    thumbUrl: thumbPath ? `/api/media/thumbs/${id}.jpg` : null,
+    id, mediaPath, thumbPath, mediaType: image ? 'screenshot' : 'video_frame',
+    mediaUrl: mediaUrl(mediaPath), thumbUrl: thumbPath && mediaUrl(thumbPath),
   }, { status: 201 })
 }

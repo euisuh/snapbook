@@ -1,22 +1,18 @@
 # Snapbook
 
-Self-hosted gallery for photography tips. Upload a screenshot, or paste a video
-URL and pick frames from it, tag each tip with categories, and browse them later
-as a searchable grid. Built to pull up a visual reference quickly when
-explaining a technique to someone else.
+Self-hosted gallery for photography tips. Save screenshots or video frames with
+notes, categories and source timestamps. Search the gallery to pull up a visual
+reference while explaining a technique.
 
-The gallery and tip pages are public. Adding, editing and deleting tips needs
-the admin password.
+<p>
+  <img src="docs/img/demo/lighthouse.jpg" width="31%" alt="Off-center lighthouse illustrating the rule of thirds">
+  <img src="docs/img/demo/dunes.jpg" width="31%" alt="Side light revealing texture in dunes">
+  <img src="docs/img/demo/jetty.jpg" width="31%" alt="A pier's edges forming leading lines">
+</p>
 
-## Stack
-
-Next.js (App Router), TypeScript, Tailwind CSS with shadcn/ui, SQLite via
-Drizzle and better-sqlite3, sharp for thumbnails, yt-dlp and ffmpeg for video
-download and frame extraction. Auth is a single admin password checked with
-bcrypt, issued as a JWT in an HttpOnly cookie. See
-[the design spec](docs/design.md) for the
-data model and flows (the spec was written for Next.js 15 and the app now runs
-on Next.js 16).
+[Browse the nine sample images](docs/img/demo/) or seed a local demo with
+`npm run demo:seed -- ./demo-data`, then run `DATA_DIR=./demo-data npm run dev`.
+The seed requires a new directory and uses generated sample photography.
 
 ## Run with Docker
 
@@ -25,60 +21,73 @@ cp .env.example .env     # set ADMIN_PASSWORD and JWT_SECRET
 docker compose up --build
 ```
 
-Open http://localhost:3000 and sign in at `/admin/login`. The database, media
-and thumbnails live in the `snapbook_data` volume mounted at `/data`.
+Open http://localhost:3000 and sign in at `/admin/login`. SQLite, uploads,
+frames and thumbnails persist in the `snapbook_data` volume at `/data`.
+Compose binds to loopback and uses a separate proxy container to restrict video
+downloads. Use HTTPS if you expose the app through a reverse proxy.
 
-`docker compose` refuses to start if `ADMIN_PASSWORD` or `JWT_SECRET` is unset.
-Generate a secret with `openssl rand -base64 48`. The auth cookie is marked
-`Secure` in production, so use HTTPS or `localhost`.
+Once the GHCR images are published, use `docker compose pull` followed by
+`docker compose up --no-build`. Set `SNAPBOOK_TAG` to pin both images to a
+specific release. The tag workflow builds amd64 and arm64 images.
 
 ## Run locally
 
-Requires Node 20+, plus `ffmpeg` and `yt-dlp` on `PATH` for video ingest.
+Install Node 24 LTS and run `npm ci`. Copy `.env.example` to `.env.local`, set
+the admin credentials and remove the container-specific path overrides if present.
+Run `npm run dev`. The local default stores everything in `./data`.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ADMIN_PASSWORD` | required | Admin login password. |
+| `JWT_SECRET` | required | Session signing key, at least 32 characters. Generate one with `openssl rand -base64 48`. |
+| `DATA_DIR` | `./data` locally, `/data` in Docker | Root for SQLite, media, frames and thumbnails. |
+| `DATABASE_URL` | `<DATA_DIR>/db.sqlite` | Optional SQLite file override. |
+| `MEDIA_DIR`, `THUMBS_DIR` | `<DATA_DIR>/media`, `<DATA_DIR>/thumbs` | Existing deployments can keep these directory overrides. |
+| `INGEST_PROXY` | Set by Compose | Restricted HTTPS CONNECT proxy. Local video ingest also needs yt-dlp and ffmpeg on `PATH`. |
+| `MAX_VIDEO_SIZE_MB` | `500` | Download limit in MB, integer from 1 to 500. |
+| `NEXT_PUBLIC_URL` | `http://localhost:3000` | Public origin for Open Graph metadata. |
+| `TRUST_PROXY` | `0` | Set to `1` only when all requests arrive through a trusted proxy that overwrites `X-Real-IP`. |
+
+For a local video install, use a proxy with the policy in
+[docker/squid.conf](docker/squid.conf) and restrict direct downloader egress.
+JPEG, PNG and WebP screenshot uploads work without video tooling.
+
+## Clip a moment
+
+1. Sign in to Snapbook. Under **From Video URL**, choose **Copy clip bookmarklet**.
+2. Create a browser bookmark named **Clip to Snapbook** and paste the copied code
+   into its URL field.
+3. While watching YouTube, Instagram or TikTok, click the bookmark. Snapbook
+   opens with the source URL filled in. Choose **Queue Video** to process it.
+4. In review, the player starts near the saved position. Choose **Capture
+   current frame**, then **Save as Tip**. YouTube source links include the time.
+
+Run the bookmarklet after signing in. Some browsers restrict bookmarklets or
+clipboard access outside HTTPS and localhost. The public JSON feed for a
+category is `/api/tips?category=<id>`. IDs are listed in `/api/categories`.
+
+## Verify
 
 ```bash
-npm ci
-cp .env.example .env.local   # set ADMIN_PASSWORD, JWT_SECRET and local paths
-npm run dev
-```
-
-Set `DATABASE_URL` and `MEDIA_DIR` to writable local paths (for example
-`./data/db.sqlite` and `./data/media`) when not using Docker.
-
-| Variable | Required | Default | Purpose |
-|---|---|---|---|
-| `ADMIN_PASSWORD` | yes | none | Password for the admin login. |
-| `JWT_SECRET` | yes | none | HS256 key for the session cookie. At least 32 characters. |
-| `DATABASE_URL` | no | `./data/db.sqlite` | SQLite file path. |
-| `MEDIA_DIR` | no | `/data/media` | Downloaded videos and uploaded images. |
-| `THUMBS_DIR` | no | `/data/thumbs` | Generated thumbnails. |
-| `MAX_VIDEO_SIZE_MB` | no | `500` | Upper bound for yt-dlp downloads. |
-| `NEXT_PUBLIC_URL` | no | `http://localhost:3000` | Public base URL, used for server-side fetches and OG tags. |
-
-
-## Test
-
-```bash
-npm test          # vitest: API routes, auth, schema, media helpers
+npm test
+npm run lint -- --max-warnings 0
 npm run typecheck
 npm run build
 ```
 
-`npm run lint` currently reports existing errors (mostly `no-explicit-any` in
-tests and two set-state-in-effect warnings) and is not part of CI.
+The tests cover session guards, uploads, frame publication, Range responses,
+category rollback and bookmarklet URL construction.
 
-## Security notes
+## Deployment notes
 
-- **Fails closed on missing secrets.** There are no built-in fallback values. If `JWT_SECRET` is missing or shorter than 32 characters, or `ADMIN_PASSWORD` is missing, login returns HTTP 500 with an error naming the missing variable, and so does any protected route hit with a session cookie. Requests without a cookie are rejected as usual. Nothing is let through.
-- **Session.** Login issues a 24-hour HS256 JWT in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` when `NODE_ENV=production`). Rotating `JWT_SECRET` logs everyone out. There is no server-side revocation before expiry.
-- **Protected routes.** `/admin/*` (except `/admin/login`) and `POST`/`PATCH`/`DELETE` on `/api/tips`, `/api/ingest`, `/api/upload` and `/api/categories` require a valid cookie. Reads are public.
-- **Login rate limit.** 5 login attempts per client IP per 15 minutes (a successful login resets the count), then HTTP 429 with `Retry-After`. The counter is in memory: it resets on restart and is per process, so it does not cover multiple replicas. At most 10,000 IPs are tracked; beyond that the oldest is dropped. The client IP comes from the first `X-Forwarded-For` hop (then `X-Real-IP`). Run behind a reverse proxy that overwrites these headers; exposed directly, a client can spoof them and bypass the limit.
-- **Container.** The image runs as the unprivileged `node` user (uid 1000). A data volume created by an earlier root-run image may need `chown -R 1000:1000` on its contents.
-- **TLS.** The app speaks plain HTTP. Put it behind a TLS-terminating proxy before exposing it beyond your LAN.
-
-## Limitations
-
-- One admin password, no user accounts.
-- Video ingest depends on yt-dlp being able to fetch the URL; sites that require
-  a login or change their format can fail until yt-dlp is updated.
-- No screenshots yet: the gallery is empty until you add tips.
+- Gallery and published tip assets are public. Admin pages, mutations, ingest
+  history and unpublished assets require a valid session.
+- Login throttles five attempts per 15 minutes in memory. Direct requests share
+  one bucket. A trusted TLS proxy can supply per-client IPs when configured as
+  described above. Production cookies are `Secure`.
+- Run one app instance per database. One ingest job runs at a time. Interrupted
+  jobs are marked failed on startup and can be submitted again.
+- Ingest accepts supported HTTPS hosts and progressive HTTPS video formats.
+  Sites may require a login or change how they serve video.
+- The container runs as UID 1000. Existing volumes must be writable by that
+  user. For code and storage details, see [the design spec](docs/design.md).

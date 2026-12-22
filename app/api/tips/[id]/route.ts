@@ -1,56 +1,57 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/admin-auth'
 import { db } from '@/lib/db'
-import { tips, tipCategories, categories } from '@/lib/db/schema'
-import { eq, inArray } from 'drizzle-orm'
+import { tips, tipCategories } from '@/lib/db/schema'
+import { eq } from 'drizzle-orm'
+import { constraintError, listTips, validCategoryIds } from '@/lib/tips'
 
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+type Context = { params: Promise<{ id: string }> }
+
+export async function GET(_request: NextRequest, { params }: Context) {
   const { id } = await params
-  const rows = await db.select().from(tips).where(eq(tips.id, id))
-  if (!rows.length) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-
-  const joins = await db.select().from(tipCategories).where(eq(tipCategories.tipId, id))
-  const catIds = joins.map((j) => j.categoryId)
-  const cats = catIds.length ? await db.select().from(categories).where(inArray(categories.id, catIds)) : []
-
-  return NextResponse.json({ ...rows[0], categories: cats })
+  const [tip] = listTips({ id })
+  return tip ? NextResponse.json(tip) : NextResponse.json({ error: 'Not found' }, { status: 404 })
 }
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function PATCH(request: NextRequest, { params }: Context) {
+  const denied = await requireAdmin(request)
+  if (denied) return denied
   const { id } = await params
-  const body = await request.json().catch(() => ({}))
-  const { title, notes, categoryIds } = body as { title?: string; notes?: string | null; categoryIds?: unknown }
-
-  const updates: { title?: string; notes?: string | null } = {}
-  if (title !== undefined) updates.title = title
-  if (notes !== undefined) updates.notes = notes
-
-  if (Object.keys(updates).length) {
-    await db.update(tips).set(updates).where(eq(tips.id, id))
+  const body = await request.json().catch(() => null)
+  const { title, notes, categoryIds } = (body ?? {}) as { title?: string; notes?: string | null; categoryIds?: unknown }
+  if (!body || (title !== undefined && (typeof title !== 'string' || !title.trim())) ||
+      (notes != null && typeof notes !== 'string') ||
+      (categoryIds !== undefined && !validCategoryIds(categoryIds))) {
+    return NextResponse.json({ error: 'Invalid tip fields' }, { status: 400 })
   }
 
-  if (Array.isArray(categoryIds)) {
-    await db.delete(tipCategories).where(eq(tipCategories.tipId, id))
-    if (categoryIds.length) {
-      await db.insert(tipCategories).values(categoryIds.map((cid: string) => ({ tipId: id, categoryId: cid })))
-    }
+  try {
+    const found = db.transaction((tx) => {
+      if (!tx.select({ id: tips.id }).from(tips).where(eq(tips.id, id)).get()) return false
+      if (title !== undefined || notes !== undefined) {
+        tx.update(tips).set({ title: title?.trim(), notes }).where(eq(tips.id, id)).run()
+      }
+      if (categoryIds !== undefined) {
+        tx.delete(tipCategories).where(eq(tipCategories.tipId, id)).run()
+        if (categoryIds.length) {
+          tx.insert(tipCategories).values(categoryIds.map((categoryId) => ({ tipId: id, categoryId }))).run()
+        }
+      }
+      return true
+    })
+    if (!found) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  } catch (error) {
+    if (!constraintError(error)) throw error
+    return NextResponse.json({ error: 'Unknown category' }, { status: 400 })
   }
-
   return NextResponse.json({ ok: true })
 }
 
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function DELETE(request: NextRequest, { params }: Context) {
+  const denied = await requireAdmin(request)
+  if (denied) return denied
   const { id } = await params
-  const rows = await db.select({ id: tips.id }).from(tips).where(eq(tips.id, id))
-  if (!rows.length) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  await db.delete(tips).where(eq(tips.id, id))
+  const result = db.delete(tips).where(eq(tips.id, id)).run()
+  if (!result.changes) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json({ ok: true })
 }

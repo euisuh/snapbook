@@ -1,18 +1,14 @@
 import Link from 'next/link'
 import GalleryClient from '@/components/gallery/GalleryClient'
-import type { TipWithCategories } from '@/types/tip'
-import type { Category } from '@/lib/db/schema'
-
-const BASE_URL = process.env.NEXT_PUBLIC_URL ?? 'http://localhost:3000'
+import { connection } from 'next/server'
+import { listTips } from '@/lib/tips'
+import { db } from '@/lib/db'
+import { categories as categoryTable } from '@/lib/db/schema'
 
 export default async function Home() {
-  const [tipsRes, categoriesRes] = await Promise.all([
-    fetch(`${BASE_URL}/api/tips`, { cache: 'no-store' }),
-    fetch(`${BASE_URL}/api/categories`, { cache: 'no-store' }),
-  ])
-
-  const tips: TipWithCategories[] = tipsRes.ok ? await tipsRes.json() : []
-  const categories: Category[] = categoriesRes.ok ? await categoriesRes.json() : []
+  await connection()
+  const tips = listTips()
+  const categories = db.select().from(categoryTable).orderBy(categoryTable.name).all()
 
   return (
     <div className="min-h-screen bg-white">

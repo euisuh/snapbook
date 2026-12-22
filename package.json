@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "demo:seed": "node --import tsx scripts/seed-demo.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",

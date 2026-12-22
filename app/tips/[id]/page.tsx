@@ -3,8 +3,8 @@ import Image from 'next/image'
 import Link from 'next/link'
 import type { Metadata } from 'next'
 import { Badge } from '@/components/ui/badge'
-import type { TipWithCategories } from '@/types/tip'
-import path from 'path'
+import { mediaUrl } from '@/lib/media-url'
+import { listTips } from '@/lib/tips'
 
 const BASE = process.env.NEXT_PUBLIC_URL ?? 'http://localhost:3000'
 
@@ -14,12 +14,9 @@ export async function generateMetadata({
   params: Promise<{ id: string }>
 }): Promise<Metadata> {
   const { id } = await params
-  const res = await fetch(`${BASE}/api/tips/${id}`, { cache: 'no-store' })
-  if (!res.ok) return { title: 'Tip not found' }
-  const tip = await res.json()
-  const imageUrl = tip.thumbPath
-    ? `${BASE}/api/media/thumbs/${path.basename(tip.thumbPath)}`
-    : `${BASE}/api/media/media/${path.basename(tip.mediaPath)}`
+  const [tip] = listTips({ id })
+  if (!tip) return { title: 'Tip not found' }
+  const imageUrl = new URL(mediaUrl(tip.thumbPath ?? tip.mediaPath), BASE).href
   return {
     title: `${tip.title} — Snapbook`,
     description: tip.notes ?? undefined,
@@ -33,11 +30,11 @@ export async function generateMetadata({
 
 export default async function TipPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const res = await fetch(`${BASE}/api/tips/${id}`, { cache: 'no-store' })
-  if (!res.ok) notFound()
-  const tip: TipWithCategories = await res.json()
+  const [tip] = listTips({ id })
+  if (!tip) notFound()
 
-  const imageUrl = `/api/media/media/${path.basename(tip.mediaPath)}`
+  const imageUrl = mediaUrl(tip.thumbPath ?? tip.mediaPath)
+  const video = !tip.thumbPath && tip.mediaPath.startsWith('/data/media/') && /\.(mp4|mov)$/i.test(tip.mediaPath)
   const formattedDate = new Date(tip.createdAt).toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'short',
@@ -64,13 +61,16 @@ export default async function TipPage({ params }: { params: Promise<{ id: string
 
         {/* Full image */}
         <div className="relative aspect-[4/3] w-full rounded-lg overflow-hidden bg-zinc-100">
-          <Image
+          {video ? (
+            <video src={imageUrl} aria-label={tip.title} controls className="h-full w-full" />
+          ) : <Image
             src={imageUrl}
             alt={tip.title}
             fill
+            unoptimized
             className="object-contain"
-            priority
-          />
+            preload
+          />}
         </div>
 
         {/* Title */}

@@ -1,0 +1,10 @@
+# Snapbook v0.1.0
+
+- Browse and search a self-hosted photography-tip gallery. Seed nine sample tips
+  locally to explore the gallery.
+- Clip a moment with the desktop bookmarklet, review the video in Snapbook and
+  save a frame with its timestamp and source link.
+- Video ingest uses constrained outbound HTTPS and sets aside interrupted jobs.
+  Uploads use validated media types. Published files support streamed byte ranges.
+- Use the Compose deployment for amd64 and arm64. Existing volumes keep the same
+  layout. The app port now binds to loopback.

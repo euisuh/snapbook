@@ -1,5 +1,5 @@
 # Snapbook — Design Spec
-_2026-04-23_
+_Originally written 2026-04-23_
 
 ## Problem
 
@@ -15,20 +15,20 @@ Self-hosted web service for saving and organizing photo-taking tips with their v
 
 | Layer | Choice | Reason |
 |---|---|---|
-| Framework | Next.js 15 App Router | Full-stack, single codebase |
+| Framework | Next.js 16 App Router | Full-stack, single codebase |
 | ORM | Drizzle + better-sqlite3 | Lightweight, SQLite-native |
 | Styling | Tailwind CSS + shadcn/ui | Fast UI, consistent components |
 | Media download | yt-dlp | Battle-tested Instagram/Reels downloader |
 | Frame extraction | ffmpeg | Scene detection + frame export |
 | Image processing | sharp | Thumbnail generation for screenshots |
 | Auth | bcrypt + JWT (jose) | Stateless, no user table needed |
-| Deployment | Docker single container | Simple self-host on NAS/home server |
+| Deployment | Docker app and egress proxy | Simple self-host on NAS/home server |
 
 ---
 
 ## Architecture
 
-Single Next.js monolith. API routes handle all backend logic. yt-dlp and ffmpeg run as child processes. All media and DB stored on a Docker volume at `/data`.
+Next.js serves the gallery and admin API. The public pages read SQLite directly. yt-dlp and ffmpeg run as bounded child processes. Compose stores SQLite and media on a volume at `/data` and routes downloads through an HTTPS CONNECT proxy.
 
 ### Route Map
 
@@ -40,8 +40,8 @@ Single Next.js monolith. API routes handle all backend logic. yt-dlp and ffmpeg 
 /admin/login              login page
 /api/tips                 GET list, POST create
 /api/tips/[id]            GET, PATCH, DELETE
-/api/ingest               POST url → trigger yt-dlp + scene detect
-/api/ingest/[id]          GET status poll
+/api/ingest               GET history, POST URL (admin)
+/api/ingest/[id]          GET status poll (admin)
 /api/ingest/[id]/capture  POST timestamp → extract single frame
 /api/upload               POST multipart file upload
 /api/auth                 POST login, DELETE logout
@@ -57,7 +57,7 @@ Holds raw downloaded videos before tips are extracted from them.
 | Column | Type | Notes |
 |---|---|---|
 | id | TEXT PK | cuid |
-| source_url | TEXT | Original Instagram URL |
+| source_url | TEXT | Original HTTPS video URL |
 | media_path | TEXT | `/data/media/<id>.mp4` |
 | status | TEXT | `pending` \| `processing` \| `ready` \| `error` |
 | error_msg | TEXT | nullable |
@@ -111,28 +111,25 @@ Join table (many-to-many).
 
 ## Key Flows
 
-### Add tip via Instagram URL
-1. Admin pastes URL → POST `/api/ingest`
-2. `ingested_videos` row created, `status=pending`; id returned immediately
-3. Server spawns `yt-dlp` async → saves to `/data/media/<id>.mp4`
-4. ffmpeg scene detection: `ffmpeg -i input.mp4 -vf "select='gt(scene,0.4)',showinfo" -vsync vfr /data/frames/<videoId>/%04d.jpg`
-5. Row updated to `ready`
-6. Frontend redirects to `/admin/review/<id>`
+### Add a tip from a video
 
-### Add tip via file upload
-1. Admin drops file → POST `/api/upload` (multipart)
-2. File saved to `/data/media/<id>.<ext>`
-3. `sharp` generates thumbnail → `/data/thumbs/<id>.jpg`
-4. `tips` row created with `status=ready` immediately
-5. Redirect to admin with success state
+1. Admin submits a supported HTTPS source URL. The desktop bookmarklet can also
+   prefill the source and current playback time.
+2. The API reserves the single ingest slot and returns a video ID. yt-dlp
+   downloads through the restricted CONNECT proxy. ffmpeg extracts up to 100
+   scene frames and records each frame's timestamp.
+3. The review screen polls for completion and offers manual capture even if
+   scene detection finds no frames. A saved frame keeps its nested media
+   reference, source URL and timestamp.
+4. Process errors mark the job `error`. SQLite initialization marks interrupted
+   jobs failed so they can be retried by submitting the source again.
 
-### Review video frames (`/admin/review/[videoId]`)
-- Video player (HTML5 `<video>`) with scrubber
-- "Capture frame" button → POST `/api/ingest/[videoId]/capture` with timestamp → ffmpeg extracts single frame
-- Auto-detected frames displayed as grid; unselected by default (dimmed)
-- Click frame to select; inline title + category picker per frame
-- Manual captures labeled "manual"
-- "Save N tips →" button → batch POST to `/api/tips`
+### Add a tip from an upload
+
+The upload API validates supported content and writes files using server-selected
+extensions. It creates image thumbnails before returning media references.
+Creating or editing a tip and updating its category links run within one SQLite
+transaction.
 
 ### Browse gallery (`/`)
 - Loads all `tips` where `status=ready`, sorted `created_at DESC`
@@ -141,9 +138,9 @@ Join table (many-to-many).
 - Client-side category filter (no full reload)
 
 ### Auth
-- `ADMIN_PASSWORD` env var bcrypt-hashed at app startup, stored in module scope
+- `ADMIN_PASSWORD` env var bcrypt-hashed lazily, stored in module scope
 - POST `/api/auth` validates password → sets `HttpOnly; Secure; SameSite=Strict` JWT cookie (24h)
-- Middleware checks JWT on all `/admin/*` routes and mutating API routes (`POST/PATCH/DELETE`)
+- Admin pages and protected handlers verify JWTs in the handler. The proxy provides an early guard. The media route looks for a ready tip before making an asset public.
 - No user table; stateless
 
 ---
@@ -152,71 +149,24 @@ Join table (many-to-many).
 
 - **Theme:** Light (white/light gray backgrounds, black text, subtle borders)
 - **Gallery:** Uniform card grid, 4:3 aspect ratio thumbnails, title + category below
-- **Tip detail:** Full-width media (video autoplay muted, or image), title, categories, notes, source URL reference
+- **Tip detail:** Full-width media (video controls or image), title, categories, notes, source URL reference
 - **Admin add form:** URL input OR file dropzone (mutually exclusive), title, category multi-select (preset pills + "new" button), notes textarea
 - **Review screen:** Video player + "capture frame" → frame grid with inline editing per frame
 
 ---
 
-## Docker
+## Deployment
 
-```dockerfile
-FROM node:20-alpine
-RUN apk add --no-cache python3 py3-pip ffmpeg && pip3 install yt-dlp
-WORKDIR /app
-COPY . .
-RUN npm ci && npm run build
-VOLUME /data
-EXPOSE 3000
-CMD ["node", "server.js"]
-```
-
-```yaml
-# docker-compose.yml
-services:
-  snapbook:
-    build: .
-    ports: ["3000:3000"]
-    volumes:
-      - ./data:/data
-    environment:
-      ADMIN_PASSWORD: changeme
-      JWT_SECRET: replace-with-random-string
-      DATABASE_URL: /data/db.sqlite
-      MEDIA_DIR: /data/media
-      MAX_VIDEO_SIZE_MB: "500"
-    restart: unless-stopped
-```
-
----
-
-## Environment Variables
-
-| Variable | Default | Required |
-|---|---|---|
-| `ADMIN_PASSWORD` | — | Yes |
-| `JWT_SECRET` | — | Yes |
-| `DATABASE_URL` | `/data/db.sqlite` | No |
-| `MEDIA_DIR` | `/data/media` | No |
-| `MAX_VIDEO_SIZE_MB` | `500` | No |
-
----
-
-## Path to Public
-
-Minimal changes needed:
-1. Swap `better-sqlite3` → `@vercel/postgres` or `pg` in Drizzle config
-2. Swap `/data/media` → S3 (add `AWS_*` env vars, replace `fs.writeFile` with `S3.putObject`)
-3. Auth already stateless — no changes needed
-4. Add rate limiting middleware on ingest route
-
-No structural rewrites required.
-
----
+See [the Dockerfile](../Dockerfile), [Compose configuration](../docker-compose.yml)
+and [environment variables](../README.md#run-locally) for current deployment
+settings. URLs use `/api/media/{media,thumbs,frames}/...`. Stored references
+use the same relative layout with a logical `/data/` prefix, so moving the
+storage root does not require rewriting new records. The media API streams full
+files or single byte ranges.
 
 ## Out of Scope (v1)
 
-- Search / full-text tips
+- Full-text indexing of ingested video transcripts
 - Tip ordering / drag-to-reorder
 - Multiple admin users
 - Comments or reactions

@@ -1,57 +1,69 @@
 import { NextRequest, NextResponse } from 'next/server'
-import fs from 'fs'
-import path from 'path'
+import { open } from 'node:fs/promises'
+import path from 'node:path'
+import { Readable } from 'node:stream'
 import mime from 'mime-types'
+import { and, eq, inArray, or } from 'drizzle-orm'
+import { db } from '@/lib/db'
+import { tips } from '@/lib/db/schema'
+import { existingStorageFile, storagePath } from '@/lib/paths'
+import { requireAdmin } from '@/lib/admin-auth'
 
-const SERVED_DIRS = ['media', 'thumbs', 'frames']
+function byteRange(header: string, size: number) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header)
+  if (!match || !size || (!match[1] && !match[2])) return null
+  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]))
+  const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1
+  return start <= end ? { start, end } : null
+}
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   const { path: segments } = await params
-  const filePath = path.join('/data', ...segments)
+  const file = storagePath(segments)
+  if (!file) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
-  // Only serve the public media folders. /data also holds db.sqlite (and its -wal/-shm),
-  // which must never be downloadable. Checking the joined path also blocks traversal.
-  if (!SERVED_DIRS.some((dir) => filePath.startsWith(`/data/${dir}/`))) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404 })
+  const actual = await existingStorageFile(segments).catch(() => null)
+  if (!actual) return notFound()
+  const contentType = mime.lookup(file)
+  if (!contentType || !/^(image\/(jpeg|png|webp)|video\/)/.test(contentType)) return notFound()
+
+  const relative = path.relative(process.cwd(), file)
+  const refs = ['/data/' + segments.join('/'), file, relative, './' + relative]
+  const published = db.select({ id: tips.id }).from(tips).where(and(eq(tips.status, 'ready'),
+    or(inArray(tips.mediaPath, refs), inArray(tips.thumbPath, refs))
+  )).get()
+  if (!published) {
+    const denied = await requireAdmin(request)
+    if (denied) return notFound()
   }
 
-  if (!fs.existsSync(filePath)) {
-    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  const handle = await open(actual, 'r').catch(() => null)
+  if (!handle) return notFound()
+  const stat = await handle.stat().catch(() => null)
+  if (!stat?.isFile()) {
+    await handle.close()
+    return notFound()
   }
 
-  const stat = fs.statSync(filePath)
-  const mimeType = (mime.lookup(filePath) || 'application/octet-stream') as string
-  const isVideo = mimeType.startsWith('video/')
-
-  // Range request support (required for HTML5 video seek)
   const rangeHeader = request.headers.get('range')
-  if (isVideo && rangeHeader) {
-    const [startStr, endStr] = rangeHeader.replace('bytes=', '').split('-')
-    const start = parseInt(startStr, 10)
-    const end = endStr ? parseInt(endStr, 10) : stat.size - 1
-    const chunkSize = end - start + 1
-
-    const stream = fs.createReadStream(filePath, { start, end })
-    return new NextResponse(stream as unknown as ReadableStream, {
-      status: 206,
-      headers: {
-        'Content-Range': `bytes ${start}-${end}/${stat.size}`,
-        'Accept-Ranges': 'bytes',
-        'Content-Length': String(chunkSize),
-        'Content-Type': mimeType,
-      },
-    })
-  }
-
-  const buffer = fs.readFileSync(filePath)
-  return new NextResponse(buffer, {
-    headers: {
-      'Content-Type': mimeType,
-      'Content-Length': String(stat.size),
-      'Cache-Control': 'public, max-age=31536000, immutable',
-    },
+  const range = rangeHeader === null ? null : byteRange(rangeHeader, stat.size)
+  const headers = new Headers({
+    'Accept-Ranges': 'bytes',
+    'Content-Type': contentType,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, no-store',
   })
+  if (rangeHeader !== null && !range) {
+    await handle.close()
+    headers.set('Content-Range', `bytes */${stat.size}`)
+    return new NextResponse(null, { status: 416, headers })
+  }
+  if (range) headers.set('Content-Range', `bytes ${range.start}-${range.end}/${stat.size}`)
+  headers.set('Content-Length', String(range ? range.end - range.start + 1 : stat.size))
+  const stream = Readable.toWeb(handle.createReadStream(range ?? {})) as ReadableStream<Uint8Array>
+  return new NextResponse(stream, { status: range ? 206 : 200, headers })
 }

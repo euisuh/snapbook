@@ -3,16 +3,15 @@ import { AuthConfigError, verifyToken } from '@/lib/auth'
 
 const MUTATING_METHODS = new Set(['POST', 'PATCH', 'DELETE'])
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
   const isAdminPage = pathname.startsWith('/admin') && !pathname.startsWith('/admin/login')
-  const isMutatingApi =
+  const isMutatingApi = pathname.startsWith('/api/ingest') || (
     MUTATING_METHODS.has(request.method) &&
     (pathname.startsWith('/api/tips') ||
-      pathname.startsWith('/api/ingest') ||
       pathname.startsWith('/api/upload') ||
-      pathname.startsWith('/api/categories'))
+      pathname.startsWith('/api/categories')))
 
   if (!isAdminPage && !isMutatingApi) return NextResponse.next()
 

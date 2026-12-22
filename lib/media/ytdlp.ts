@@ -1,38 +1,56 @@
 import { spawn } from 'child_process'
 import { mkdir } from 'fs/promises'
 import path from 'path'
+import { MEDIA_DIR } from '@/lib/paths'
 
 export interface DownloadResult {
   mediaPath: string
 }
 
 export async function downloadVideo(url: string, id: string): Promise<DownloadResult> {
-  const mediaDir = process.env.MEDIA_DIR ?? '/data/media'
+  const mediaDir = MEDIA_DIR
   await mkdir(mediaDir, { recursive: true })
 
   const outputTemplate = path.join(mediaDir, `${id}.%(ext)s`)
-  const maxSizeMb = process.env.MAX_VIDEO_SIZE_MB ?? '500'
+  const maxSizeMb = Number(process.env.MAX_VIDEO_SIZE_MB ?? '500')
+  if (!Number.isSafeInteger(maxSizeMb) || maxSizeMb < 1 || maxSizeMb > 500) {
+    throw new Error('MAX_VIDEO_SIZE_MB must be an integer from 1 to 500')
+  }
+  const proxy = process.env.INGEST_PROXY
+  if (!proxy) throw new Error('INGEST_PROXY must point to a restricted HTTPS CONNECT proxy')
 
   return new Promise((resolve, reject) => {
     const args = [
-      url,
+      '--ignore-config',
+      '--no-plugin-dirs',
+      '--no-remote-components',
+      '--js-runtimes', 'node',
+      '--proxy', proxy,
+      '--format', 'b[protocol=https][ext=mp4]/b[protocol=https][ext=webm]',
+      '--socket-timeout', '20',
+      '--retries', '1',
+      '--no-cache-dir',
       '-o', outputTemplate,
       '--max-filesize', `${maxSizeMb}M`,
       '--no-playlist',
       '--print', 'after_move:filepath',
       '--no-progress',
       '--quiet',
+      '--', url,
     ]
 
-    const proc = spawn('yt-dlp', args)
+    const proc = spawn('yt-dlp', args, {
+      timeout: 10 * 60_000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, NO_PROXY: '', no_proxy: '' },
+    })
     let filepath = ''
     let stderr = ''
 
     proc.stdout.on('data', (chunk: Buffer) => {
-      filepath += chunk.toString()
+      filepath = (filepath + chunk.toString()).slice(0, 4096)
     })
     proc.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString()
+      stderr = (stderr + chunk.toString()).slice(-4096)
     })
     proc.on('close', (code) => {
       if (code !== 0) {

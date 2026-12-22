@@ -9,6 +9,8 @@ type FakeProc = Omit<ChildProcess, 'stdout' | 'stderr'> & { stdout: EventEmitter
 vi.mock('child_process', () => ({ spawn: vi.fn() }))
 vi.mock('fs/promises', () => ({
   mkdir: vi.fn().mockResolvedValue(undefined),
+  writeFile: vi.fn().mockResolvedValue(undefined),
+  stat: vi.fn().mockResolvedValue({ size: 42 }),
   readdir: vi.fn().mockResolvedValue(['0001.jpg', '0002.jpg', '0003.jpg']),
 }))
 

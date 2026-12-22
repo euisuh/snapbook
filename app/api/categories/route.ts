@@ -1,3 +1,4 @@
+import { requireAdmin } from '@/lib/admin-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { categories } from '@/lib/db/schema'
@@ -9,6 +10,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const denied = await requireAdmin(request)
+  if (denied) return denied
+
   const body = await request.json().catch(() => ({}))
   const { name } = body as { name?: string }
 
@@ -17,6 +21,8 @@ export async function POST(request: NextRequest) {
   }
 
   const id = createId()
-  await db.insert(categories).values({ id, name: name.trim(), isPreset: false })
+  const inserted = db.insert(categories).values({ id, name: name.trim(), isPreset: false })
+    .onConflictDoNothing({ target: categories.name }).run()
+  if (!inserted.changes) return NextResponse.json({ error: 'Category already exists' }, { status: 409 })
   return NextResponse.json({ id, name: name.trim(), isPreset: false }, { status: 201 })
 }

@@ -1,53 +1,57 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse, after } from 'next/server'
+import { requireAdmin } from '@/lib/admin-auth'
 import { db } from '@/lib/db'
 import { ingestedVideos } from '@/lib/db/schema'
 import { createId } from '@paralleldrive/cuid2'
 import { desc, eq } from 'drizzle-orm'
 import { downloadVideo } from '@/lib/media/ytdlp'
 import { extractSceneFrames, generateVideoThumbnail } from '@/lib/media/ffmpeg'
-import path from 'path'
+import { mediaRef, THUMBS_DIR } from '@/lib/paths'
+import { sourceVideoUrl } from '@/lib/source-video'
+import path from 'node:path'
 
-export async function GET() {
-  const rows = await db
-    .select()
-    .from(ingestedVideos)
-    .orderBy(desc(ingestedVideos.createdAt))
-  return NextResponse.json(rows)
+let processing = false
+
+export async function GET(request: NextRequest) {
+  const denied = await requireAdmin(request)
+  if (denied) return denied
+  const { id, sourceUrl, status, errorMsg, createdAt } = ingestedVideos
+  return NextResponse.json(db.select({ id, sourceUrl, status, errorMsg, createdAt })
+    .from(ingestedVideos).orderBy(desc(createdAt)).all())
 }
 
 export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => ({}))
-  const { url } = body as { url?: string }
-
-  if (!url || typeof url !== 'string') {
-    return NextResponse.json({ error: 'url required' }, { status: 400 })
-  }
-
+  const denied = await requireAdmin(request)
+  if (denied) return denied
+  const body = await request.json().catch(() => null)
+  const url = sourceVideoUrl(body?.url)
+  if (!url) return NextResponse.json({ error: 'Use an HTTPS video URL from YouTube, Instagram or TikTok' }, { status: 400 })
+  if (!process.env.INGEST_PROXY) return NextResponse.json({ error: 'Video ingest requires a configured proxy' }, { status: 503 })
+  if (processing) return NextResponse.json({ error: 'Another video is processing' }, { status: 429 })
   const id = createId()
-  await db.insert(ingestedVideos).values({
-    id,
-    sourceUrl: url,
-    status: 'pending',
-    createdAt: Date.now(),
+  db.insert(ingestedVideos).values({
+    id, sourceUrl: url.href, status: 'processing', createdAt: Date.now(),
+  }).run()
+  processing = true
+  after(async () => {
+    let stage = 'Video download'
+    try {
+      const { mediaPath } = await downloadVideo(url.href, id)
+      const ref = mediaRef(mediaPath)
+      if (!ref?.startsWith('/data/media/')) throw new Error('Downloader returned an invalid media path')
+      stage = 'Scene extraction'
+      await extractSceneFrames(mediaPath, id)
+      stage = 'Video thumbnail generation'
+      await generateVideoThumbnail(mediaPath, path.join(THUMBS_DIR, `${id}.jpg`))
+      db.update(ingestedVideos).set({ mediaPath: ref, status: 'ready' }).where(eq(ingestedVideos.id, id)).run()
+    } catch (error) {
+      console.error('Ingest failed', error)
+      db.update(ingestedVideos).set({
+        status: 'error', errorMsg: `${stage} failed. Check the server log for details.`,
+      }).where(eq(ingestedVideos.id, id)).run()
+    } finally {
+      processing = false
+    }
   })
-
-  // Fire-and-forget async processing
-  processVideo(id, url).catch(console.error)
-
   return NextResponse.json({ id }, { status: 202 })
-}
-
-async function processVideo(id: string, url: string) {
-  try {
-    await db.update(ingestedVideos).set({ status: 'processing' }).where(eq(ingestedVideos.id, id))
-    const { mediaPath } = await downloadVideo(url, id)
-    await db.update(ingestedVideos).set({ mediaPath, status: 'processing' }).where(eq(ingestedVideos.id, id))
-    const thumbPath = path.join('/data/thumbs', `${id}.jpg`)
-    await generateVideoThumbnail(mediaPath, thumbPath).catch(() => {})
-    await extractSceneFrames(mediaPath, id).catch(() => {})
-    await db.update(ingestedVideos).set({ status: 'ready' }).where(eq(ingestedVideos.id, id))
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Unknown error'
-    await db.update(ingestedVideos).set({ status: 'error', errorMsg: msg }).where(eq(ingestedVideos.id, id))
-  }
 }

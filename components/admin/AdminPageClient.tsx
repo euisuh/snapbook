@@ -14,7 +14,7 @@ async function loadTips(): Promise<TipWithCategories[]> {
   return res.json()
 }
 
-export default function AdminPageClient() {
+export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeMs: number }) {
   const [tips, setTips] = useState<TipWithCategories[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -83,7 +83,7 @@ export default function AdminPageClient() {
         {/* Add tip form */}
         <section>
           <h2 className="text-lg font-medium mb-4">Add Tip</h2>
-          <AddTipForm onSuccess={fetchTips} />
+          <AddTipForm clip={clip} timeMs={timeMs} onSuccess={fetchTips} />
         </section>
 
         {/* Recent tips list */}

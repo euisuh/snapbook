@@ -2,6 +2,8 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import { clipBookmarklet } from '@/lib/clip-bookmarklet'
+import { sourceVideoUrl } from '@/lib/source-video'
 import { toast } from 'sonner'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
@@ -17,9 +19,11 @@ interface Category {
 
 interface AddTipFormProps {
   onSuccess: () => void
+  clip?: string
+  timeMs: number
 }
 
-export default function AddTipForm({ onSuccess }: AddTipFormProps) {
+export default function AddTipForm({ onSuccess, clip, timeMs }: AddTipFormProps) {
   const router = useRouter()
 
   // Upload Image tab state
@@ -34,7 +38,7 @@ export default function AddTipForm({ onSuccess }: AddTipFormProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Video URL tab state
-  const [videoUrl, setVideoUrl] = useState('')
+  const [videoUrl, setVideoUrl] = useState(sourceVideoUrl(clip)?.href ?? '')
   const [ingestLoading, setIngestLoading] = useState(false)
   const [ingestQueued, setIngestQueued] = useState(false)
 
@@ -145,7 +149,8 @@ export default function AddTipForm({ onSuccess }: AddTipFormProps) {
       setIngestQueued(true)
       toast.success('Video queued for processing')
       setTimeout(() => {
-        router.push(`/admin/review/${result.id}`)
+        const query = sourceVideoUrl(clip)?.href === videoUrl && Number.isSafeInteger(timeMs) && timeMs >= 0 ? `?timeMs=${timeMs}` : ''
+        router.push(`/admin/review/${result.id}${query}`)
       }, 800)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Something went wrong')
@@ -155,7 +160,7 @@ export default function AddTipForm({ onSuccess }: AddTipFormProps) {
   }
 
   return (
-    <Tabs defaultValue="upload" className="w-full">
+    <Tabs defaultValue={clip ? "video" : "upload"} className="w-full">
       <TabsList>
         <TabsTrigger value="upload">Upload Image</TabsTrigger>
         <TabsTrigger value="video">From Video URL</TabsTrigger>
@@ -259,7 +264,7 @@ export default function AddTipForm({ onSuccess }: AddTipFormProps) {
               required
             />
             <p className="text-xs text-muted-foreground">
-              Supports YouTube and other yt-dlp compatible URLs.
+              Supports HTTPS links from YouTube, Instagram and TikTok.
             </p>
           </div>
 
@@ -268,6 +273,16 @@ export default function AddTipForm({ onSuccess }: AddTipFormProps) {
             disabled={ingestLoading || !videoUrl.trim() || ingestQueued}
           >
             {ingestLoading ? 'Submitting...' : 'Queue Video'}
+          </Button>
+          <Button type="button" variant="outline" onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(clipBookmarklet(window.location.origin))
+              toast.success('Paste the copied code into a new bookmark’s URL field')
+            } catch {
+              toast.error('Could not copy the bookmarklet')
+            }
+          }}>
+            Copy clip bookmarklet
           </Button>
         </form>
       </TabsContent>

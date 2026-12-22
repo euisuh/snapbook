@@ -9,6 +9,7 @@ vi.mock('@/lib/auth', () => ({
 }))
 
 beforeAll(() => {
+  process.env.TRUST_PROXY = '1'
   process.env.ADMIN_PASSWORD = 'correct-password'
   process.env.JWT_SECRET = 'test-secret-32chars-for-testing!!'
 })
@@ -47,7 +48,7 @@ describe('POST /api/auth rate limit', () => {
     return new NextRequest('http://localhost/api/auth', {
       method: 'POST',
       body: JSON.stringify({ password }),
-      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip },
+      headers: { 'Content-Type': 'application/json', 'x-real-ip': ip },
     })
   }
 
@@ -83,7 +84,7 @@ describe('POST /api/auth misconfigured', () => {
       new NextRequest('http://localhost/api/auth', {
         method: 'POST',
         body: JSON.stringify({ password: 'x' }),
-        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '192.0.2.50' },
+        headers: { 'Content-Type': 'application/json', 'x-real-ip': '192.0.2.50' },
       })
     )
     expect(res.status).toBe(500)
