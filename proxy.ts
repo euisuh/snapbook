@@ -10,7 +10,6 @@ export async function proxy(request: NextRequest) {
   const isMutatingApi = pathname.startsWith('/api/ingest') || (
     MUTATING_METHODS.has(request.method) &&
     (pathname.startsWith('/api/tips') ||
-      pathname.startsWith('/api/upload') ||
       pathname.startsWith('/api/categories')))
 
   if (!isAdminPage && !isMutatingApi) return NextResponse.next()
@@ -28,11 +27,13 @@ export async function proxy(request: NextRequest) {
   }
 
   if (isAdminPage) {
-    return NextResponse.redirect(new URL('/admin/login', request.url))
+    const login = new URL('/admin/login', request.url)
+    login.searchParams.set('next', pathname + request.nextUrl.search)
+    return NextResponse.redirect(login)
   }
   return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/api/tips/:path*', '/api/ingest/:path*', '/api/upload/:path*', '/api/categories/:path*'],
+  matcher: ['/admin/:path*', '/api/tips/:path*', '/api/ingest/:path*', '/api/categories/:path*'],
 }

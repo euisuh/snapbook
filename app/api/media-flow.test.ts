@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import sharp from 'sharp'
@@ -22,13 +22,13 @@ const token = await signToken()
 const { db } = await import('@/lib/db')
 const { categories, ingestedVideos, tipCategories, tips } = await import('@/lib/db/schema')
 const { eq } = await import('drizzle-orm')
-const { GET: media } = await import('./media/[...path]/route')
+const { GET: media, HEAD: head } = await import('./media/[...path]/route')
 const { POST: upload } = await import('./upload/route')
 const { POST: capture } = await import('./ingest/[id]/capture/route')
-const { GET: ingest } = await import('./ingest/[id]/route')
+const { GET: ingest, DELETE: deleteIngest } = await import('./ingest/[id]/route')
 const { GET: listIngest } = await import('./ingest/route')
 const { GET: listTips, POST: save } = await import('./tips/route')
-const { PATCH: patch } = await import('./tips/[id]/route')
+const { PATCH: patch, DELETE: deleteTip } = await import('./tips/[id]/route')
 const { mediaUrl } = await import('@/lib/media-url')
 
 function req(url: string, options: { method?: string; auth?: boolean; json?: unknown; range?: string; form?: FormData } = {}) {
@@ -132,4 +132,82 @@ it('rolls back tip creation and category edits with unknown category IDs', async
   expect(filtered).toHaveLength(1)
   db.update(tips).set({ status: 'pending' }).where(eq(tips.id, id)).run()
   expect(await (await listTips(req(`/api/tips?category=${category.id}`))).json()).toEqual([])
+})
+
+
+it('acknowledges media HEAD requests without streaming bytes', async () => {
+  const file = '/api/media/media/head-test.mp4'
+  await mkdir(path.join(data, 'custom-media'), { recursive: true })
+  await writeFile(path.join(data, 'custom-media/head-test.mp4'), 'test data')
+  const response = await head(req(file, { method: 'HEAD', auth: true, range: 'bytes=0-2' }), {
+    params: Promise.resolve({ path: ['media', 'head-test.mp4'] }),
+  })
+  expect(response.status).toBe(206)
+  expect(response.headers.get('content-length')).toBe('3')
+  expect(response.body).toBeNull()
+  const denied = await head(req(file, { method: 'HEAD' }), { params: Promise.resolve({ path: ['media', 'head-test.mp4'] }) })
+  expect(denied.status).toBe(404)
+  expect(denied.body).toBeNull()
+})
+
+it('rejects oversized upload bodies before parsing and accepts bodies above the old Proxy limit', async () => {
+  const response = await upload(new NextRequest('http://localhost/api/upload', {
+    method: 'POST', headers: { cookie: `auth=${token}`, 'content-length': String(101 * 1024 * 1024) },
+  }))
+  expect(response.status).toBe(413)
+  const jpeg = await sharp({ create: { width: 20, height: 20, channels: 3, background: 'red' } }).jpeg().toBuffer()
+  const form = new FormData()
+  form.set('file', new File([new Uint8Array(jpeg)], 'sample.jpg', { type: 'image/jpeg' }))
+  form.set('padding', 'x'.repeat(11 * 1024 * 1024))
+  expect((await upload(req('/api/upload', { method: 'POST', auth: true, form }))).status).toBe(201)
+})
+
+it('keeps shared assets and then reclaims ingest files after the last tip is deleted', async () => {
+  const id = 'cleanup-video'
+  const context = { params: Promise.resolve({ id }) }
+  const url = '/api/ingest/' + id
+  const remove = () => deleteIngest(req(url, { method: 'DELETE', auth: true }), context)
+  const partial = path.join(data, 'custom-media', id + '.mp4.part')
+  const frames = path.join(data, 'frames', id)
+  const frame = path.join(frames, '0001.jpg')
+  const thumb = path.join(data, 'thumbs', id + '.jpg')
+  db.insert(ingestedVideos).values({ id, sourceUrl: 'https://youtu.be/test', status: 'processing', createdAt: 1 }).run()
+  await mkdir(frames, { recursive: true })
+  await mkdir(path.dirname(thumb), { recursive: true })
+  for (const file of [partial, frame, thumb]) await writeFile(file, 'fixture')
+  expect((await remove()).status).toBe(409)
+  db.update(ingestedVideos).set({ status: 'ready' }).where(eq(ingestedVideos.id, id)).run()
+
+  for (const tipId of ['cleanup-first', 'cleanup-last']) {
+    db.insert(tips).values({ id: tipId, title: tipId, mediaType: 'video_frame',
+      mediaPath: tipId === 'cleanup-first' ? frame : `/data/frames/${id}/0001.jpg`, createdAt: 1,
+    }).run()
+  }
+  const removeTip = (id: string) => deleteTip(req('/api/tips/' + id, { method: 'DELETE', auth: true }), {
+    params: Promise.resolve({ id }),
+  })
+  expect((await remove()).status).toBe(409)
+  expect((await removeTip('cleanup-first')).status).toBe(200)
+  expect((await stat(frame)).isFile()).toBe(true)
+  expect((await removeTip('cleanup-last')).status).toBe(200)
+  await expect(stat(frame)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect((await remove()).status).toBe(200)
+  for (const file of [partial, frames, thumb]) await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('publishes category RSS with escaped text and excludes unpublished tips', async () => {
+  const { GET: feed } = await import('../feed.xml/route')
+  const [category] = db.select().from(categories).limit(1).all()
+  db.insert(tips).values({ id: 'feed-tip', title: 'Light & shadow', notes: '<b>Plain text</b>',
+    mediaType: 'screenshot', mediaPath: '/data/media/feed.jpg', createdAt: 1,
+  }).run()
+  db.insert(tipCategories).values({ tipId: 'feed-tip', categoryId: category.id }).run()
+  const response = feed(req('/feed.xml?category=' + category.id))
+  expect(response.headers.get('content-type')).toContain('application/rss+xml')
+  const xml = await response.text()
+  expect(xml).toContain('<title>Light &amp; shadow</title>')
+  expect(xml).toContain('&amp;lt;b&amp;gt;Plain text')
+  expect(xml).not.toContain('Frame tip')
+  db.update(tips).set({ status: 'pending' }).where(eq(tips.id, 'feed-tip')).run()
+  expect(await feed(req('/feed.xml')).text()).not.toContain('Light &amp; shadow')
 })

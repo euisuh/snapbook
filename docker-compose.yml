@@ -1,11 +1,9 @@
 services:
   snapbook:
     image: ghcr.io/euisuh/snapbook:${SNAPBOOK_TAG:-latest}
-    build:
+    build: &app-build
       context: .
       target: runner
-    ports:
-      - "127.0.0.1:3000:3000"
     volumes:
       - snapbook_data:/data
     environment:
@@ -23,6 +21,19 @@ services:
       timeout: 5s
     restart: unless-stopped
 
+  web:
+    image: ghcr.io/euisuh/snapbook:${SNAPBOOK_TAG:-latest}
+    build: *app-build
+    command: ["node", "/app/relay.mjs"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      - ingest
+      - web
+    depends_on:
+      - snapbook
+    restart: unless-stopped
+
   ingest-proxy:
     image: ghcr.io/euisuh/snapbook-proxy:${SNAPBOOK_TAG:-latest}
     build:
@@ -37,6 +48,7 @@ networks:
   ingest:
     internal: true
   outbound:
+  web:
 
 volumes:
   snapbook_data:

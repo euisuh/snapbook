@@ -1,3 +1,5 @@
+import { ingestSourceRefs, removeMedia, tipMediaRefs } from '@/lib/media/cleanup'
+import { mediaRef } from '@/lib/paths'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/admin-auth'
 import { db } from '@/lib/db'
@@ -51,7 +53,14 @@ export async function DELETE(request: NextRequest, { params }: Context) {
   const denied = await requireAdmin(request)
   if (denied) return denied
   const { id } = await params
-  const result = db.delete(tips).where(eq(tips.id, id)).run()
-  if (!result.changes) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  const tip = db.select().from(tips).where(eq(tips.id, id)).get()
+  if (!tip) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  const shared = tipMediaRefs(id)
+  const sources = ingestSourceRefs()
+  for (const value of new Set([tip.mediaPath, tip.thumbPath])) {
+    const ref = value && mediaRef(value)
+    if (ref && !shared.has(ref) && !sources.has(ref)) removeMedia(ref)
+  }
+  db.delete(tips).where(eq(tips.id, id)).run()
   return NextResponse.json({ ok: true })
 }

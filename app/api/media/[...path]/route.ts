@@ -17,15 +17,17 @@ function byteRange(header: string, size: number) {
   return start <= end ? { start, end } : null
 }
 
-export async function GET(
+async function serve(
   request: NextRequest,
-  { params }: { params: Promise<{ path: string[] }> }
+  { params }: { params: Promise<{ path: string[] }> },
+  head = false
 ) {
   const { path: segments } = await params
   const file = storagePath(segments)
-  if (!file) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-
-  const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404 })
+  const error = (message: string, status: number) => head
+    ? new NextResponse(null, { status }) : NextResponse.json({ error: message }, { status })
+  const notFound = () => error('Not found', 404)
+  if (!file) return error('Forbidden', 403)
   const actual = await existingStorageFile(segments).catch(() => null)
   if (!actual) return notFound()
   const contentType = mime.lookup(file)
@@ -64,6 +66,13 @@ export async function GET(
   }
   if (range) headers.set('Content-Range', `bytes ${range.start}-${range.end}/${stat.size}`)
   headers.set('Content-Length', String(range ? range.end - range.start + 1 : stat.size))
+  if (head) {
+    await handle.close()
+    return new NextResponse(null, { status: range ? 206 : 200, headers })
+  }
   const stream = Readable.toWeb(handle.createReadStream(range ?? {})) as ReadableStream<Uint8Array>
   return new NextResponse(stream, { status: range ? 206 : 200, headers })
 }
+
+export const GET = (request: NextRequest, context: Parameters<typeof serve>[1]) => serve(request, context)
+export const HEAD = (request: NextRequest, context: Parameters<typeof serve>[1]) => serve(request, context, true)

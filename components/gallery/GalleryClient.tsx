@@ -36,6 +36,10 @@ export default function GalleryClient({ tips, categories }: GalleryClientProps) 
         className="w-full max-w-sm rounded-md border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-zinc-400 focus:ring-0"
       />
       <CategoryFilter categories={categories} selectedId={selectedId} onChange={setSelectedId} />
+      <a href={selectedId ? `/feed.xml?category=${encodeURIComponent(selectedId)}` : '/feed.xml'}
+        className="self-start text-sm underline">
+        {selectedId ? 'Subscribe to this category via RSS' : 'Subscribe via RSS'}
+      </a>
       {filteredTips.length === 0 ? (
         <p className="text-zinc-500 text-sm py-16 text-center">
           {tips.length === 0 ? (

@@ -23,8 +23,8 @@ docker compose up --build
 
 Open http://localhost:3000 and sign in at `/admin/login`. SQLite, uploads,
 frames and thumbnails persist in the `snapbook_data` volume at `/data`.
-Compose binds to loopback and uses a separate proxy container to restrict video
-downloads. Use HTTPS if you expose the app through a reverse proxy.
+A TCP relay publishes the app on loopback. The app stays on an internal
+network and uses a separate proxy container for video downloads. Use HTTPS if you expose the app through a reverse proxy.
 
 Once the GHCR images are published, use `docker compose pull` followed by
 `docker compose up --no-build`. Set `SNAPBOOK_TAG` to pin both images to a
@@ -35,6 +35,7 @@ specific release. The tag workflow builds amd64 and arm64 images.
 Install Node 24 LTS and run `npm ci`. Copy `.env.example` to `.env.local`, set
 the admin credentials and remove the container-specific path overrides if present.
 Run `npm run dev`. The local default stores everything in `./data`.
+Uploads accept files up to 100 MiB.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -62,9 +63,20 @@ JPEG, PNG and WebP screenshot uploads work without video tooling.
 4. In review, the player starts near the saved position. Choose **Capture
    current frame**, then **Save as Tip**. YouTube source links include the time.
 
-Run the bookmarklet after signing in. Some browsers restrict bookmarklets or
-clipboard access outside HTTPS and localhost. The public JSON feed for a
-category is `/api/tips?category=<id>`. IDs are listed in `/api/categories`.
+If sign-in is required, Snapbook opens the clip and saved timestamp after
+login. Some browsers restrict bookmarklets or clipboard access outside HTTPS
+and localhost.
+
+## Manage and share tips
+
+- In **Recent Tips**, choose **Edit** to change a saved title, notes or categories.
+- In **Ingest History**, choose **Delete** to remove a download and its frames.
+  Delete its referencing tips first. Deleting a tip also removes its unshared
+  assets. Failed jobs clean up their partial downloads and frames.
+- Add `/feed.xml` to an RSS reader, or select a gallery category and use its
+  subscription link. Each feed lists up to 50 recent published tips. Set
+  `NEXT_PUBLIC_URL` to the public origin for links in the feed. The public JSON
+  feed is `/api/tips?category=<id>`. IDs are listed in `/api/categories`.
 
 ## Verify
 
@@ -76,7 +88,8 @@ npm run build
 ```
 
 The tests cover session guards, uploads, frame publication, Range responses,
-category rollback and bookmarklet URL construction.
+category rollback, bookmarklet sign-in continuation, tip editing, shared-file
+cleanup and RSS.
 
 ## Deployment notes
 

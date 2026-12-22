@@ -8,7 +8,9 @@ import { extractFrameAt } from '@/lib/media/ffmpeg'
 import { existingStorageFile, mediaRef } from '@/lib/paths'
 import { mediaUrl } from '@/lib/media-url'
 
-let capturing = false
+declare global {
+  var snapbookCaptureId: string | undefined
+}
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const denied = await requireAdmin(request)
@@ -23,8 +25,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const video = db.select().from(ingestedVideos).where(eq(ingestedVideos.id, id)).get()
   const ref = video?.mediaPath && mediaRef(video.mediaPath)
   if (video?.status !== 'ready' || !ref) return NextResponse.json({ error: 'Video not found or not ready' }, { status: 404 })
-  if (capturing) return NextResponse.json({ error: 'Another frame is being captured' }, { status: 429 })
-  capturing = true
+  if (globalThis.snapbookCaptureId) return NextResponse.json({ error: 'Another frame is being captured' }, { status: 429 })
+  globalThis.snapbookCaptureId = id
   try {
     const file = await existingStorageFile(ref.slice(6).split('/'))
     if (!file) return NextResponse.json({ error: 'Video file not found' }, { status: 404 })
@@ -35,6 +37,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   } catch {
     return NextResponse.json({ error: 'Could not capture frame at this time' }, { status: 422 })
   } finally {
-    capturing = false
+    globalThis.snapbookCaptureId = undefined
   }
 }

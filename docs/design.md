@@ -28,7 +28,7 @@ Self-hosted web service for saving and organizing photo-taking tips with their v
 
 ## Architecture
 
-Next.js serves the gallery and admin API. The public pages read SQLite directly. yt-dlp and ffmpeg run as bounded child processes. Compose stores SQLite and media on a volume at `/data` and routes downloads through an HTTPS CONNECT proxy.
+Next.js serves the gallery and admin API. The public pages read SQLite directly. yt-dlp and ffmpeg run as bounded child processes. Compose stores SQLite and media on a volume at `/data`. A TCP relay publishes the web port on host loopback while the app stays on an internal bridge. Ingest reaches allowed video hosts through the HTTPS CONNECT proxy.
 
 ### Route Map
 
@@ -128,6 +128,9 @@ Join table (many-to-many).
 
 The upload API validates supported content and writes files using server-selected
 extensions. It creates image thumbnails before returning media references.
+Before deleting an ingest, the API checks for saved tips that refer to the video or its files.
+Deleting a tip reclaims its files once no other tips or ingest sources reference them.
+
 Creating or editing a tip and updating its category links run within one SQLite
 transaction.
 

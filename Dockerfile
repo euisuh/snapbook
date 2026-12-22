@@ -25,6 +25,7 @@ WORKDIR /app
 COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 COPY --from=builder --chown=node:node /app/public ./public
+COPY docker/relay.mjs ./relay.mjs
 RUN mkdir -p /data && chown node:node /data
 ENV DATA_DIR=/data NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 EXPOSE 3000

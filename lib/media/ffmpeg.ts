@@ -1,3 +1,4 @@
+import { mediaProcessEnv } from '@/lib/media/process-env'
 import { spawn } from 'node:child_process'
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -8,7 +9,7 @@ const localVideo = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,mat
 function runFfmpeg(args: string[], description: string, onLine?: (line: string) => void) {
   return new Promise<void>((resolve, reject) => {
     const proc = spawn('ffmpeg', ['-nostdin', '-y', ...args], {
-      timeout: 120_000, killSignal: 'SIGKILL', stdio: ['ignore', 'ignore', 'pipe'],
+      timeout: 120_000, killSignal: 'SIGKILL', stdio: ['ignore', 'ignore', 'pipe'], env: mediaProcessEnv(),
     })
     let tail = ''
     let partial = ''

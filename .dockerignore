@@ -5,3 +5,9 @@ node_modules
 .env*
 .claude
 .superpowers
+data/
+demo-data/
+**/*.sqlite*
+**/*.db
+**/*.db-wal
+**/*.db-shm

@@ -53,3 +53,13 @@ describe('middleware', () => {
     expect(res.headers.get('x-middleware-next')).toBe('1')
   })
 })
+
+it('preserves the source and timestamp through the login redirect without a cookie', async () => {
+  const { proxy } = await import('./proxy')
+  const clip = '/admin?clip=https%3A%2F%2Fyoutu.be%2Fcamera&timeMs=4200'
+  const response = await proxy(req(clip))
+  expect(response.status).toBe(307)
+  const redirect = new URL(response.headers.get('location')!)
+  expect(redirect.pathname).toBe('/admin/login')
+  expect(redirect.searchParams.get('next')).toBe(clip)
+})

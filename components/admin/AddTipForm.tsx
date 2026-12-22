@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { clipBookmarklet } from '@/lib/clip-bookmarklet'
 import { sourceVideoUrl } from '@/lib/source-video'
+import type { TipWithCategories } from '@/types/tip'
 import { toast } from 'sonner'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
@@ -20,17 +21,19 @@ interface Category {
 interface AddTipFormProps {
   onSuccess: () => void
   clip?: string
-  timeMs: number
+  timeMs?: number
+  tip?: TipWithCategories
+  onCancel?: () => void
 }
 
-export default function AddTipForm({ onSuccess, clip, timeMs }: AddTipFormProps) {
+export default function AddTipForm({ onSuccess, clip, timeMs = 0, tip, onCancel }: AddTipFormProps) {
   const router = useRouter()
 
   // Upload Image tab state
   const [file, setFile] = useState<File | null>(null)
-  const [title, setTitle] = useState('')
-  const [notes, setNotes] = useState('')
-  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([])
+  const [title, setTitle] = useState(tip?.title ?? '')
+  const [notes, setNotes] = useState(tip?.notes ?? '')
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>(tip?.categories.map(({ id }) => id) ?? [])
   const [categories, setCategories] = useState<Category[]>([])
   const [newCategoryName, setNewCategoryName] = useState('')
   const [isAddingCategory, setIsAddingCategory] = useState(false)
@@ -79,11 +82,23 @@ export default function AddTipForm({ onSuccess, clip, timeMs }: AddTipFormProps)
 
   async function handleUploadSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!file || !title.trim()) return
+    if ((!tip && !file) || !title.trim()) return
     setUploadLoading(true)
     try {
+      if (tip) {
+        const res = await fetch(`/api/tips/${tip.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: title.trim(), notes: notes.trim() || null, categoryIds: selectedCategoryIds }),
+        })
+        if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Failed to update tip')
+        onSuccess()
+        toast.success('Tip updated')
+        return
+      }
+
       const formData = new FormData()
-      formData.append('file', file)
+      if (file) formData.append('file', file)
       const uploadRes = await fetch('/api/upload', {
         method: 'POST',
         body: formData,
@@ -159,6 +174,93 @@ export default function AddTipForm({ onSuccess, clip, timeMs }: AddTipFormProps)
     }
   }
 
+  const tipForm = (
+    <form onSubmit={handleUploadSubmit} className="flex flex-col gap-4">
+      {!tip && <div className="flex flex-col gap-1.5">
+        <Label htmlFor="file-input">Image</Label>
+        <input
+          id="file-input"
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          required
+          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          className="text-sm text-foreground file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1 file:text-sm file:font-medium file:cursor-pointer"
+        />
+      </div>}
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="tip-title">Title</Label>
+        <Input
+          id="tip-title"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="e.g. Golden hour exposure tips"
+          required
+        />
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="tip-notes">Notes (optional)</Label>
+        <Textarea
+          id="tip-notes"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="Any additional notes..."
+          rows={3}
+        />
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label>Categories</Label>
+        {categories.length > 0 && (
+          <div className="flex flex-col gap-1.5 rounded-lg border border-input p-3">
+            {categories.map((cat) => (
+              <label key={cat.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={selectedCategoryIds.includes(cat.id)}
+                  onChange={() => toggleCategory(cat.id)}
+                  className="rounded"
+                />
+                {cat.name}
+              </label>
+            ))}
+          </div>
+        )}
+        <div className="flex gap-2 items-center">
+          <Input
+            value={newCategoryName}
+            onChange={(e) => setNewCategoryName(e.target.value)}
+            placeholder="+ New category"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                handleAddCategory()
+              }
+            }}
+            className="flex-1"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleAddCategory}
+            disabled={isAddingCategory || !newCategoryName.trim()}
+          >
+            Add
+          </Button>
+        </div>
+      </div>
+
+      <Button type="submit" disabled={uploadLoading || (!tip && !file) || !title.trim()}>
+        {uploadLoading ? 'Saving…' : tip ? 'Save changes' : 'Add Tip'}
+      </Button>
+      {tip && <Button type="button" variant="outline" onClick={onCancel} disabled={uploadLoading}>Cancel</Button>}
+    </form>
+  )
+  if (tip) return tipForm
+
   return (
     <Tabs defaultValue={clip ? "video" : "upload"} className="w-full">
       <TabsList>
@@ -167,88 +269,7 @@ export default function AddTipForm({ onSuccess, clip, timeMs }: AddTipFormProps)
       </TabsList>
 
       <TabsContent value="upload" className="mt-4">
-        <form onSubmit={handleUploadSubmit} className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="file-input">Image</Label>
-            <input
-              id="file-input"
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              required
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="text-sm text-foreground file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1 file:text-sm file:font-medium file:cursor-pointer"
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="tip-title">Title</Label>
-            <Input
-              id="tip-title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Golden hour exposure tips"
-              required
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="tip-notes">Notes (optional)</Label>
-            <Textarea
-              id="tip-notes"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Any additional notes..."
-              rows={3}
-            />
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <Label>Categories</Label>
-            {categories.length > 0 && (
-              <div className="flex flex-col gap-1.5 rounded-lg border border-input p-3">
-                {categories.map((cat) => (
-                  <label key={cat.id} className="flex items-center gap-2 text-sm cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedCategoryIds.includes(cat.id)}
-                      onChange={() => toggleCategory(cat.id)}
-                      className="rounded"
-                    />
-                    {cat.name}
-                  </label>
-                ))}
-              </div>
-            )}
-            <div className="flex gap-2 items-center">
-              <Input
-                value={newCategoryName}
-                onChange={(e) => setNewCategoryName(e.target.value)}
-                placeholder="+ New category"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    handleAddCategory()
-                  }
-                }}
-                className="flex-1"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleAddCategory}
-                disabled={isAddingCategory || !newCategoryName.trim()}
-              >
-                Add
-              </Button>
-            </div>
-          </div>
-
-          <Button type="submit" disabled={uploadLoading || !file || !title.trim()}>
-            {uploadLoading ? 'Uploading...' : 'Add Tip'}
-          </Button>
-        </form>
+        {tipForm}
       </TabsContent>
 
       <TabsContent value="video" className="mt-4">

@@ -1,6 +1,8 @@
 'use client'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { Button } from '@/components/ui/button'
+import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 
 interface IngestedVideo {
@@ -20,6 +22,7 @@ const STATUS_COLORS = {
 
 export default function IngestHistoryPage() {
   const [videos, setVideos] = useState<IngestedVideo[]>([])
+  const [deleting, setDeleting] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -33,6 +36,21 @@ export default function IngestHistoryPage() {
     const interval = setInterval(fetchVideos, 5000)
     return () => clearInterval(interval)
   }, [])
+
+  async function deleteVideo(id: string) {
+    if (!window.confirm('Delete this ingest and its downloaded video and frames?')) return
+    setDeleting(id)
+    try {
+      const response = await fetch(`/api/ingest/${id}`, { method: 'DELETE' })
+      if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? 'Delete failed')
+      setVideos((current) => current.filter((video) => video.id !== id))
+      toast.success('Ingest deleted')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Delete failed')
+    } finally {
+      setDeleting(null)
+    }
+  }
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
@@ -55,6 +73,10 @@ export default function IngestHistoryPage() {
                 </span>
               </div>
               <div className="flex items-center gap-3 flex-shrink-0">
+                {(video.status === 'ready' || video.status === 'error') &&
+                  <Button size="sm" variant="outline" disabled={deleting !== null} onClick={() => deleteVideo(video.id)}>
+                    Delete
+                  </Button>}
                 <Badge variant={STATUS_COLORS[video.status] ?? 'secondary'}>
                   {video.status}
                 </Badge>

@@ -2,6 +2,11 @@
 import { describe, it, expect, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
+vi.mock('@/lib/media/cleanup', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/media/cleanup')>(),
+  removeMedia: vi.fn(),
+}))
+
 vi.mock('@/lib/admin-auth', () => ({ requireAdmin: async () => null }))
 
 const mockTip = {

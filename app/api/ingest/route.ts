@@ -1,3 +1,4 @@
+import { ingestMediaRefs, removeIngestFiles } from '@/lib/media/cleanup'
 import { NextRequest, NextResponse, after } from 'next/server'
 import { requireAdmin } from '@/lib/admin-auth'
 import { db } from '@/lib/db'
@@ -46,6 +47,11 @@ export async function POST(request: NextRequest) {
       db.update(ingestedVideos).set({ mediaPath: ref, status: 'ready' }).where(eq(ingestedVideos.id, id)).run()
     } catch (error) {
       console.error('Ingest failed', error)
+      try {
+        removeIngestFiles(id, ingestMediaRefs(id))
+      } catch (cleanupError) {
+        console.error('Failed to clean up ingest files', cleanupError)
+      }
       db.update(ingestedVideos).set({
         status: 'error', errorMsg: `${stage} failed. Check the server log for details.`,
       }).where(eq(ingestedVideos.id, id)).run()

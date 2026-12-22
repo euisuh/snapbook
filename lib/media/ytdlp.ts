@@ -1,3 +1,4 @@
+import { mediaProcessEnv } from '@/lib/media/process-env'
 import { spawn } from 'child_process'
 import { mkdir } from 'fs/promises'
 import path from 'path'
@@ -41,7 +42,7 @@ export async function downloadVideo(url: string, id: string): Promise<DownloadRe
 
     const proc = spawn('yt-dlp', args, {
       timeout: 10 * 60_000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, NO_PROXY: '', no_proxy: '' },
+      env: mediaProcessEnv(),
     })
     let filepath = ''
     let stderr = ''

@@ -12,6 +12,7 @@ async function main() {
   process.env.MEDIA_DIR = path.join(root, 'media')
   process.env.THUMBS_DIR = path.join(root, 'thumbs')
 
+  const { generateThumbnail } = await import('../lib/media/thumbnail')
   const { db } = await import('../lib/db')
   const { categories, tips, tipCategories } = await import('../lib/db/schema')
   const examples = [
@@ -27,7 +28,9 @@ async function main() {
   ]
   await mkdir(process.env.MEDIA_DIR)
   for (const [id] of examples) {
-    await copyFile(path.join('docs/img/demo', `${id}.jpg`), path.join(process.env.MEDIA_DIR, `${id}.jpg`))
+    const image = path.join(process.env.MEDIA_DIR, `${id}.jpg`)
+    await copyFile(path.join('docs/img/demo', `${id}.jpg`), image)
+    await generateThumbnail(image, id)
   }
 
   const categoryIds = new Map(db.select().from(categories).all().map(({ name, id }) => [name, id]))
@@ -35,7 +38,7 @@ async function main() {
     examples.forEach(([id, title, notes, category], index) => {
       tx.insert(tips).values({
         id, title, notes, mediaType: 'screenshot', mediaPath: `/data/media/${id}.jpg`,
-        createdAt: Date.UTC(2026, 0, 1) - index * 1000,
+        thumbPath: `/data/thumbs/${id}.jpg`, createdAt: Date.UTC(2026, 0, 1) - index * 1000,
       }).run()
       const categoryId = categoryIds.get(category)
       if (!categoryId) throw new Error(`Missing preset category ${category}`)

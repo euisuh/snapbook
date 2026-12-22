@@ -24,6 +24,7 @@ vi.mock('@/lib/db', () => ({
     }),
   },
 }))
+vi.mock('@/lib/media/cleanup', () => ({ ingestMediaRefs: vi.fn(), removeIngestFiles: vi.fn() }))
 vi.mock('@/lib/media/ytdlp', () => ({ downloadVideo: vi.fn().mockResolvedValue({ mediaPath: '/data/media/vid1.mp4' }) }))
 vi.mock('@/lib/media/ffmpeg', () => ({
   extractSceneFrames: vi.fn().mockResolvedValue(['/data/frames/vid1/0001.jpg']),
@@ -67,6 +68,8 @@ describe('POST /api/ingest', () => {
       const task = vi.mocked(after).mock.calls[0][0]
       if (typeof task !== 'function') throw new Error('Expected a scheduled job')
       await task()
+      const { removeIngestFiles } = await import('@/lib/media/cleanup')
+      expect(removeIngestFiles).toHaveBeenCalledWith('vid-new-id', undefined)
       expect(mockUpdate.set).toHaveBeenCalledWith({
         status: 'error', errorMsg: 'Scene extraction failed. Check the server log for details.',
       })
