@@ -81,7 +81,9 @@ locally. Finish reviewing and saving the frame in Snapbook.
 - In **Recent Tips**, choose **Edit** to change a saved title, notes or categories.
 - In **Ingest History**, choose **Delete** to remove a download and its frames.
   Delete its referencing tips first. Deleting a tip also removes its unshared
-  assets. Failed jobs clean up their partial downloads and frames.
+  assets. Failed jobs clean up their partial downloads and frames, and so do jobs interrupted by a restart (cleaned at next startup).
+- On a tip page, the **Composition guide** menu overlays rule-of-thirds, golden-ratio,
+  diagonal or center lines on an image. Video tips have no guide.
 - Share a gallery search by copying its URL. It keeps your category, search
   text and page.
 - Add `/feed.xml` to an RSS reader, or select a gallery category and use its

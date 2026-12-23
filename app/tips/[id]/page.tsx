@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation'
-import Image from 'next/image'
+import { CompositionImage } from '@/components/tips/CompositionImage'
 import Link from 'next/link'
 import type { Metadata } from 'next'
 import { Badge } from '@/components/ui/badge'
@@ -61,18 +61,11 @@ export default async function TipPage({ params }: { params: Promise<{ id: string
         </Link>
 
         {/* Full image */}
-        <div className="relative aspect-[4/3] w-full rounded-lg overflow-hidden bg-zinc-100">
-          {video ? (
+        {video ? (
+          <div className="relative aspect-[4/3] w-full rounded-lg overflow-hidden bg-zinc-100">
             <video src={imageUrl} poster={tip.thumbPath ? mediaUrl(tip.thumbPath) : undefined} aria-label={tip.title} controls className="h-full w-full" />
-          ) : <Image
-            src={imageUrl}
-            alt={tip.title}
-            fill
-            unoptimized
-            className="object-contain"
-            preload
-          />}
-        </div>
+          </div>
+        ) : <CompositionImage src={imageUrl} alt={tip.title} />}
 
         {/* Title */}
         <h1 className="text-2xl font-semibold text-zinc-900">{tip.title}</h1>

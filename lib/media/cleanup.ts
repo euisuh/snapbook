@@ -1,6 +1,6 @@
 import { readdirSync, realpathSync, rmSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { ne } from 'drizzle-orm'
+import { and, eq, isNull, ne } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { ingestedVideos, tips } from '@/lib/db/schema'
 import { FRAMES_DIR, MEDIA_DIR, THUMBS_DIR, mediaRef, storagePath } from '@/lib/paths'
@@ -56,6 +56,14 @@ export function removeMedia(ref: string) {
 export function removeIngestFiles(id: string, refs: Set<string>) {
   for (const ref of refs) removeMedia(ref)
   rmSync(path.join(FRAMES_DIR, id), { recursive: true, force: true })
+}
+
+/** Delete leftovers (.part files, frames) of ingests that errored before producing media, e.g. interrupted by a restart. */
+export function removeFailedIngestFiles() {
+  const rows = db.select({ id: ingestedVideos.id }).from(ingestedVideos)
+    .where(and(eq(ingestedVideos.status, 'error'), isNull(ingestedVideos.mediaPath))).all()
+  for (const { id } of rows) removeIngestFiles(id, ingestMediaRefs(id))
+  return rows.length
 }
 
 export function ingestSourceRefs() {

@@ -1,7 +1,10 @@
 import { mediaProcessEnv } from '@/lib/media/process-env'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/admin-auth'
-import { mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdir, open, rename, rm } from 'node:fs/promises'
+import { createWriteStream } from 'node:fs'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -51,23 +54,26 @@ export async function POST(request: NextRequest) {
   const name = `${id}.${ext}`
   const storedPath = path.join(/* turbopackIgnore: true */ MEDIA_DIR, name)
   const tempPath = path.join(MEDIA_DIR, `${id}.upload`)
-  const buffer = Buffer.from(await file.arrayBuffer())
   await mkdir(MEDIA_DIR, { recursive: true })
   try {
+    // Stream to disk instead of copying the file into memory again.
+    await pipeline(Readable.fromWeb(file.stream() as never), createWriteStream(tempPath))
     if (image) {
-      const decoded = sharp(buffer, { limitInputPixels: 40_000_000 })
+      const decoded = sharp(tempPath, { limitInputPixels: 40_000_000 })
       if ((await decoded.metadata()).format !== expected) throw new Error('Wrong format')
       await decoded.autoOrient().toFile(storedPath)
       await generateThumbnail(storedPath, id)
     } else {
-      if (buffer.toString('ascii', 4, 8) !== 'ftyp' ||
-          (buffer.toString('ascii', 8, 12) === 'qt  ') !== (ext === 'mov')) throw new Error('Wrong format')
-      await writeFile(tempPath, buffer)
+      const head = Buffer.alloc(12)
+      const handle = await open(tempPath)
+      try { await handle.read(head, 0, 12, 0) } finally { await handle.close() }
+      if (head.toString('ascii', 4, 8) !== 'ftyp' ||
+          (head.toString('ascii', 8, 12) === 'qt  ') !== (ext === 'mov')) throw new Error('Wrong format')
       await promisify(execFile)('ffmpeg', [
         '-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file', '-f', 'mov',
         '-i', tempPath, '-map', '0:v:0', '-frames:v', '1', '-f', 'null', '-',
       ], { timeout: 30_000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, env: mediaProcessEnv() })
-      await writeFile(storedPath, buffer)
+      await rename(tempPath, storedPath)
       // Poster frame so share previews and gallery cards never need the video itself.
       await generateVideoThumbnail(storedPath, path.join(THUMBS_DIR, `${id}.jpg`))
     }
@@ -75,7 +81,7 @@ export async function POST(request: NextRequest) {
     await Promise.all([rm(storedPath, { force: true }), rm(path.join(THUMBS_DIR, `${id}.jpg`), { force: true })])
     return NextResponse.json({ error: 'Could not validate or process file' }, { status: 400 })
   } finally {
-    if (!image) await rm(tempPath, { force: true })
+    await rm(tempPath, { force: true })
   }
 
   const mediaPath = `/data/media/${name}`
