@@ -15,9 +15,9 @@ declare global {
 
 function initDb() {
   const dir = path.dirname(DB_PATH)
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+  if (!fs.existsSync(/* turbopackIgnore: true */ dir)) fs.mkdirSync(/* turbopackIgnore: true */ dir, { recursive: true })
 
-  const sqlite = new Database(DB_PATH)
+  const sqlite = new Database(/* turbopackIgnore: true */ DB_PATH)
   sqlite.pragma('busy_timeout = 5000') // parallel `next build` workers open the DB at once
   sqlite.pragma('journal_mode = WAL')
   sqlite.pragma('foreign_keys = ON')
@@ -25,7 +25,7 @@ function initDb() {
   sqlite.function('valid_media_ref', { deterministic: true }, (value: string) => Number(mediaRef(value) !== null))
   const db = drizzle(sqlite, { schema })
   // Existing v0.1 volumes match 0000_baseline (idempotent DDL), so they upgrade in place.
-  migrate(db, { migrationsFolder: process.env.MIGRATIONS_DIR ?? path.join(process.cwd(), 'drizzle') })
+  migrate(db, { migrationsFolder: process.env.MIGRATIONS_DIR ?? path.join(/* turbopackIgnore: true */ process.cwd(), 'drizzle') })
 
   if (process.env.NEXT_PHASE !== 'phase-production-build') {
     sqlite.prepare("UPDATE ingested_videos SET status = 'error', error_msg = ? WHERE status IN ('pending', 'processing')")

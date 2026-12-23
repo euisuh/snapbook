@@ -1,9 +1,9 @@
 import path from 'node:path'
 import { realpath, stat } from 'node:fs/promises'
 
-export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? './data')
-export const MEDIA_DIR = path.resolve(process.env.MEDIA_DIR ?? path.join(DATA_DIR, 'media'))
-export const THUMBS_DIR = path.resolve(process.env.THUMBS_DIR ?? path.join(DATA_DIR, 'thumbs'))
+export const DATA_DIR = path.resolve(/* turbopackIgnore: true */ process.env.DATA_DIR ?? './data')
+export const MEDIA_DIR = path.resolve(/* turbopackIgnore: true */ process.env.MEDIA_DIR ?? path.join(DATA_DIR, 'media'))
+export const THUMBS_DIR = path.resolve(/* turbopackIgnore: true */ process.env.THUMBS_DIR ?? path.join(DATA_DIR, 'thumbs'))
 export const FRAMES_DIR = path.join(DATA_DIR, 'frames')
 
 const folders = { media: MEDIA_DIR, thumbs: THUMBS_DIR, frames: FRAMES_DIR }
@@ -19,7 +19,7 @@ export async function existingStorageFile(segments: string[]) {
   const file = storagePath(segments)
   if (!file) return null
   const root = folders[segments[0] as keyof typeof folders]
-  const [actual, actualRoot] = await Promise.all([realpath(file), realpath(root)])
+  const [actual, actualRoot] = await Promise.all([realpath(/* turbopackIgnore: true */ file), realpath(/* turbopackIgnore: true */ root)])
   return actual.startsWith(actualRoot + path.sep) ? actual : null
 }
 

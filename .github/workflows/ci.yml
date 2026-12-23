@@ -18,6 +18,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Standalone build must not contain repo internals
+        run: test ! -e .next/standalone/.git && ! ls .next/standalone/.env* 2>/dev/null && test ! -d .next/standalone/docs && test -z "$(find .next/standalone -name '*.test.*' -not -path '*/node_modules/*')"
       - name: Demo seed smoke test
         run: npm run demo:seed -- "$RUNNER_TEMP/demo-data"
 

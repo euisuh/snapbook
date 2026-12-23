@@ -67,7 +67,7 @@ export function ingestSourceRefs() {
  * Delete files in MEDIA_DIR/THUMBS_DIR older than maxAgeMs that no tip or ingest references.
  * Reclaims uploads whose tip was never created. Files of any ingest row are kept (a running download has no media_path yet).
  */
-export function sweepOrphans(maxAgeMs = 60 * 60 * 1000, now = Date.now()) {
+export function sweepOrphans(maxAgeMs = 24 * 60 * 60 * 1000, now = Date.now()) {
   const keep = new Set([...tipMediaRefs(), ...ingestSourceRefs()])
   const ingestIds = db.select({ id: ingestedVideos.id }).from(ingestedVideos).all().map(({ id }) => id + '.')
   const removed: string[] = []

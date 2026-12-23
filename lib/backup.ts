@@ -38,11 +38,15 @@ export function exportLibrary(archive: string, dirs: { db: string; media: string
 /** Restores into a new or empty directory. Run the app on it to apply any newer migrations. */
 export function restoreLibrary(archive: string, target: string) {
   const entries = execFileSync('tar', ['-tzf', path.resolve(archive)], { encoding: 'utf8' }).split('\n').filter(Boolean)
+  // Only regular files and directories: a link could make a later export follow it out of the data dir.
+  const types = execFileSync('tar', ['-tvzf', path.resolve(archive)], { encoding: 'utf8' }).split('\n').filter(Boolean)
+  const link = types.find((line) => !'-d'.includes(line[0]))
+  if (link) throw new Error(`Refusing archive: links and special files are not allowed (${link.slice(0, 80)})`)
   const bad = entries.find((entry) => !ALLOWED.test(entry) || entry.split('/').includes('..'))
   if (bad) throw new Error(`Refusing archive: unexpected entry ${bad}`)
   if (existsSync(target) && readdirSync(target).length) throw new Error(`Refusing to restore into non-empty ${target}`)
   mkdirSync(target, { recursive: true })
-  execFileSync('tar', ['-xzf', path.resolve(archive), '-C', target])
+  execFileSync('tar', ['-xzf', path.resolve(archive), '--no-same-owner', '-C', target])
   const manifest = JSON.parse(readFileSync(path.join(target, 'manifest.json'), 'utf8')) as Manifest
   if (manifest.format !== 'snapbook-backup' || manifest.version !== 1) throw new Error('Unsupported backup manifest')
   const sqlite = new Database(path.join(target, 'db.sqlite'), { readonly: true })

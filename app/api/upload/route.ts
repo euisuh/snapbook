@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
   const image = file.type.startsWith('image/')
   const id = createId()
   const name = `${id}.${ext}`
-  const storedPath = path.join(MEDIA_DIR, name)
+  const storedPath = path.join(/* turbopackIgnore: true */ MEDIA_DIR, name)
   const tempPath = path.join(MEDIA_DIR, `${id}.upload`)
   const buffer = Buffer.from(await file.arrayBuffer())
   await mkdir(MEDIA_DIR, { recursive: true })

@@ -2,7 +2,7 @@
 import { afterAll, describe, expect, it } from 'vitest'
 import Database from 'better-sqlite3'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { exportLibrary, restoreLibrary } from '../backup'
@@ -37,5 +37,14 @@ describe('backup', () => {
     const evil = path.join(root, 'evil.tar.gz')
     execFileSync('tar', ['-czPf', evil, path.join(root, 'evil.txt')])
     expect(() => restoreLibrary(evil, path.join(root, 'never'))).toThrow(/unexpected entry/)
+  })
+
+  it('refuses archives that contain symlinks', () => {
+    const stage = path.join(root, 'linky')
+    mkdirSync(path.join(stage, 'media'), { recursive: true })
+    symlinkSync('/etc', path.join(stage, 'media/x'))
+    const archive = path.join(root, 'linky.tar.gz')
+    execFileSync('tar', ['-czf', archive, '-C', stage, 'media'])
+    expect(() => restoreLibrary(archive, path.join(root, 'never-links'))).toThrow(/links and special files/)
   })
 })

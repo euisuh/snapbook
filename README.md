@@ -101,7 +101,7 @@ DATA_DIR=./restored npm run dev
 
 The archive holds a consistent SQLite snapshot (taken while the app runs), media,
 thumbnails, captured frames and a manifest. Restore checks the archive paths and
-the database integrity. In Docker, run the commands with the data volume mounted
+the database integrity, and refuses symlinks, hardlinks and special files. In Docker, run the commands with the data volume mounted
 at `/data` and `DATA_DIR=/data`. Newer migrations apply on the next start.
 
 ## Verify
@@ -133,9 +133,15 @@ pipeline stages (mocked yt-dlp and ffmpeg), backup round trips and RSS.
 - The schema is versioned with Drizzle migrations in `drizzle/`, applied at
   startup. v0.1.x volumes upgrade in place. Upgrading merges categories whose
   names differed only by case. Back up first (see below).
+- Sessions are bound to `JWT_SECRET` and `ADMIN_PASSWORD`: changing either signs
+  everyone out. Logout only clears the cookie, so a copied token stays valid for
+  up to 24 hours unless you change one of them.
+- YouTube downloads prefer up to 1080p (video and audio merged locally by ffmpeg)
+  and fall back to progressive formats. A standalone build (`.next/standalone`)
+  does not include `drizzle/`; copy it next to `server.js` or set `MIGRATIONS_DIR`.
 - Published images and thumbnails are sent with `Cache-Control: public,
   max-age=31536000, immutable`; unpublished files are never cached. Uploads that
-  never become a tip are deleted after an hour, checked at startup and every 6 hours.
+  never become a tip are deleted after 24 hours, checked at startup and every 6 hours.
 - Run one app instance per database. One ingest job runs at a time. Interrupted
   jobs are marked failed on startup and can be submitted again.
 - Ingest accepts supported HTTPS hosts and progressive HTTPS video formats.
