@@ -4,7 +4,9 @@ import { db } from '@/lib/db'
 import { tips, tipCategories } from '@/lib/db/schema'
 import { createId } from '@paralleldrive/cuid2'
 import { constraintError, pageNumber, tipPage, validCategoryIds } from '@/lib/tips'
-import { mediaRef } from '@/lib/paths'
+import { mediaRef, storedFile } from '@/lib/paths'
+import { generateThumbnail } from '@/lib/media/thumbnail'
+import { removeMedia } from '@/lib/media/cleanup'
 import { publicSourceUrl } from '@/lib/source-video'
 
 export async function GET(request: NextRequest) {
@@ -42,11 +44,23 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid tip fields' }, { status: 400 })
   }
 
+  // Never publish a path that is not a real file, or a frame that belongs to another video.
+  const [mediaFile, thumbFile] = await Promise.all([storedFile(media), thumb ? storedFile(thumb) : null])
+  const frameOwner = media.startsWith('/data/frames/') ? media.split('/')[3] : null
+  if (!mediaFile || (thumb && !thumbFile) || (frameOwner !== null && frameOwner !== videoId)) {
+    return NextResponse.json({ error: 'Media file not found' }, { status: 400 })
+  }
+
   const id = createId()
+  let thumbRef = thumb
+  if (!thumbRef && frameOwner !== null) {
+    // Frame tips get a 640px thumbnail so the gallery does not load full frames. Best effort.
+    thumbRef = await generateThumbnail(mediaFile, id).then(() => `/data/thumbs/${id}.jpg`, () => null)
+  }
   try {
     db.transaction((tx) => {
       tx.insert(tips).values({
-        id, title: title.trim(), notes, mediaType, mediaPath: media, thumbPath: thumb,
+        id, title: title.trim(), notes, mediaType, mediaPath: media, thumbPath: thumbRef,
         videoId, frameTimeMs, sourceUrl: source, status: 'ready', createdAt: Date.now(),
       }).run()
       if (categoryIds.length) {
@@ -54,6 +68,7 @@ export async function POST(request: NextRequest) {
       }
     })
   } catch (error) {
+    if (thumbRef && thumbRef !== thumb) removeMedia(thumbRef)
     if (!constraintError(error)) throw error
     return NextResponse.json({ error: 'Unknown category or video' }, { status: 400 })
   }

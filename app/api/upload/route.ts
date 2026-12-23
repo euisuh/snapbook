@@ -8,7 +8,9 @@ import { promisify } from 'node:util'
 import { createId } from '@paralleldrive/cuid2'
 import sharp from 'sharp'
 import { generateThumbnail } from '@/lib/media/thumbnail'
+import { generateVideoThumbnail } from '@/lib/media/ffmpeg'
 import { MEDIA_DIR, THUMBS_DIR } from '@/lib/paths'
+import { ingestMediaRefs, ingestSourceRefs, removeMedia, tipMediaRefs } from '@/lib/media/cleanup'
 import { mediaUrl } from '@/lib/media-url'
 
 const formats = {
@@ -63,6 +65,8 @@ export async function POST(request: NextRequest) {
         '-i', tempPath, '-map', '0:v:0', '-frames:v', '1', '-f', 'null', '-',
       ], { timeout: 30_000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, env: mediaProcessEnv() })
       await writeFile(storedPath, buffer)
+      // Poster frame so share previews and gallery cards never need the video itself.
+      await generateVideoThumbnail(storedPath, path.join(THUMBS_DIR, `${id}.jpg`))
     }
   } catch {
     await Promise.all([rm(storedPath, { force: true }), rm(path.join(THUMBS_DIR, `${id}.jpg`), { force: true })])
@@ -72,9 +76,22 @@ export async function POST(request: NextRequest) {
   }
 
   const mediaPath = `/data/media/${name}`
-  const thumbPath = image ? `/data/thumbs/${id}.jpg` : null
+  const thumbPath = `/data/thumbs/${id}.jpg`
   return NextResponse.json({
     id, mediaPath, thumbPath, mediaType: image ? 'screenshot' : 'video_frame',
-    mediaUrl: mediaUrl(mediaPath), thumbUrl: thumbPath && mediaUrl(thumbPath),
+    mediaUrl: mediaUrl(mediaPath), thumbUrl: mediaUrl(thumbPath),
   }, { status: 201 })
+}
+
+// Called by the add-tip form when tip creation fails after a successful upload.
+export async function DELETE(request: NextRequest) {
+  const denied = await requireAdmin(request)
+  if (denied) return denied
+  const body = await request.json().catch(() => null)
+  const id = body?.id
+  if (typeof id !== 'string' || !/^[a-z0-9]{10,40}$/.test(id)) return NextResponse.json({ error: 'Invalid upload id' }, { status: 400 })
+  const refs = ingestMediaRefs(id)
+  const used = new Set([...tipMediaRefs(), ...ingestSourceRefs()])
+  for (const ref of refs) if (!used.has(ref)) removeMedia(ref)
+  return NextResponse.json({ ok: true })
 }

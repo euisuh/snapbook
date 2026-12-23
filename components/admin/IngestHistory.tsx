@@ -26,15 +26,33 @@ export default function IngestHistoryPage() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let delay = 5000
+    // Poll only while a job is running; back off (up to 60s) when requests fail.
     async function fetchVideos() {
-      const res = await fetch('/api/ingest')
-      if (res.ok) setVideos(await res.json())
+      let again = false
+      try {
+        const res = await fetch('/api/ingest?limit=50')
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data: IngestedVideo[] = await res.json()
+        if (stopped) return
+        setVideos(data)
+        again = data.some((video) => video.status === 'pending' || video.status === 'processing')
+        delay = 5000
+      } catch {
+        again = true
+        delay = Math.min(delay * 2, 60_000)
+      }
+      if (stopped) return
       setLoading(false)
+      if (again) timer = setTimeout(fetchVideos, delay)
     }
     fetchVideos()
-    // Poll every 5s to update statuses for in-progress videos
-    const interval = setInterval(fetchVideos, 5000)
-    return () => clearInterval(interval)
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
   }, [])
 
   async function deleteVideo(id: string) {

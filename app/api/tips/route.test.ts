@@ -1,12 +1,22 @@
 // @vitest-environment node
 // app/api/tips/route.test.ts
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterAll } from 'vitest'
 import { NextRequest } from 'next/server'
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import path from 'node:path'
 
 vi.mock('@/lib/admin-auth', () => ({ requireAdmin: async () => null }))
 
-vi.hoisted(() => { process.env.DATABASE_URL = ':memory:' })
+const root = vi.hoisted(() => {
+  process.env.DATABASE_URL = ':memory:'
+  const fs = process.getBuiltinModule('node:fs'), os = process.getBuiltinModule('node:os')
+  const dir = fs.mkdtempSync(os.tmpdir() + '/snapbook-tips-')
+  process.env.DATA_DIR = dir
+  return dir
+})
 vi.mock('@paralleldrive/cuid2', () => ({ createId: () => 'new-id-123' }))
+
+afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 describe('GET /api/tips', () => {
   it('returns tip list', async () => {
@@ -31,7 +41,22 @@ describe('POST /api/tips', () => {
     expect(res.status).toBe(400)
   })
 
+  it('returns 400 for a missing file or another video\'s frame', async () => {
+    const { POST } = await import('./route')
+    const post = (json: object) => POST(new NextRequest('http://localhost/api/tips', {
+      method: 'POST', body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' },
+    }))
+    expect((await post({ title: 'A', mediaPath: '/data/media/nope.jpg', mediaType: 'screenshot' })).status).toBe(400)
+    mkdirSync(path.join(root, 'frames/vid-a'), { recursive: true })
+    writeFileSync(path.join(root, 'frames/vid-a/1.jpg'), 'x')
+    const frame = { title: 'A', mediaPath: '/data/frames/vid-a/1.jpg', mediaType: 'video_frame' }
+    expect((await post(frame)).status).toBe(400)
+    expect((await post({ ...frame, videoId: 'vid-b' })).status).toBe(400)
+  })
+
   it('returns 201 with valid payload', async () => {
+    mkdirSync(path.join(root, 'media'), { recursive: true })
+    writeFileSync(path.join(root, 'media/x.jpg'), 'x')
     const { POST } = await import('./route')
     const req = new NextRequest('http://localhost/api/tips', {
       method: 'POST',

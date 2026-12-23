@@ -18,3 +18,21 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Demo seed smoke test
+        run: npm run demo:seed -- "$RUNNER_TEMP/demo-data"
+
+  # Catches Dockerfile, relay and migration breakage before it reaches main. Release runs its own smoke test.
+  docker:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      ADMIN_PASSWORD: compose-smoke-test
+      JWT_SECRET: compose-smoke-test-session-key-only
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - run: docker compose up --build --detach --wait
+      - run: curl --fail --silent --show-error --retry 10 --retry-all-errors http://127.0.0.1:3000/api/categories
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down --volumes

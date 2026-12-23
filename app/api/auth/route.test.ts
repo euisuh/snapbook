@@ -140,3 +140,30 @@ it('uses separate buckets for relay peers even if they supply the same IP header
   expect((await login('correct-password', '192.0.2.15')).status).toBe(429)
   expect((await login('correct-password', '192.0.2.16')).status).toBe(200)
 })
+
+describe('relay with TRUSTED_FORWARDERS', () => {
+  it('separates clients behind a trusted proxy and ignores spoofed XFF entries', async () => {
+    const { upstreamHeaders, parseForwarders } = await import('../../../docker/relay.mjs')
+    const { POST } = await import('./route')
+    const forwarders = parseForwarders('172.16.0.0/12, ::1')
+    const login = (password: string, peer: string, xff: string) => POST(new NextRequest('http://localhost/api/auth', {
+      method: 'POST', body: JSON.stringify({ password }),
+      headers: upstreamHeaders({ headers: { 'x-forwarded-for': xff }, socket: { remoteAddress: peer } }, forwarders),
+    }))
+    // IP A is locked out; the spoofed leftmost entry changes nothing.
+    for (let i = 0; i < 5; i++) expect((await login('wrong', '::ffff:172.18.0.1', `9.9.9.${i}, 198.51.100.20`)).status).toBe(401)
+    expect((await login('wrong', '172.18.0.1', '198.51.100.20')).status).toBe(429)
+    // IP B behind the same proxy is unaffected.
+    expect((await login('correct-password', '172.18.0.1', '198.51.100.21')).status).toBe(200)
+  })
+
+  it('ignores X-Forwarded-For from peers outside the list and rejects bad config', async () => {
+    const { upstreamHeaders, parseForwarders } = await import('../../../docker/relay.mjs')
+    const forwarders = parseForwarders('172.16.0.0/12')
+    const via = (peer: string, xff: string) => upstreamHeaders(
+      { headers: { 'x-forwarded-for': xff }, socket: { remoteAddress: peer } }, forwarders)['x-real-ip']
+    expect(via('203.0.113.9', '198.51.100.1')).toBe('203.0.113.9')
+    expect(via('172.20.0.2', 'not-an-ip')).toBe('172.20.0.2')
+    expect(() => parseForwarders('10.0.0.0/99')).toThrow(/Invalid TRUSTED_FORWARDERS/)
+  })
+})

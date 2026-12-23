@@ -1,4 +1,5 @@
-import { sqliteTable, text, integer, primaryKey } from 'drizzle-orm/sqlite-core'
+import { sql } from 'drizzle-orm'
+import { sqliteTable, text, integer, primaryKey, index, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 export const ingestedVideos = sqliteTable('ingested_videos', {
   id: text('id').primaryKey(),
@@ -15,7 +16,7 @@ export const categories = sqliteTable('categories', {
   id: text('id').primaryKey(),
   name: text('name').notNull().unique(),
   isPreset: integer('is_preset', { mode: 'boolean' }).notNull().default(false),
-})
+}, (t) => [uniqueIndex('categories_name_nocase').on(sql`${t.name} COLLATE NOCASE`)])
 
 export const tips = sqliteTable('tips', {
   id: text('id').primaryKey(),
@@ -31,7 +32,11 @@ export const tips = sqliteTable('tips', {
     .notNull()
     .default('ready'),
   createdAt: integer('created_at').notNull(),
-})
+}, (t) => [
+  index('tips_status_created_idx').on(t.status, sql`${t.createdAt} DESC`, t.id),
+  index('tips_media_status_idx').on(t.mediaPath, t.status),
+  index('tips_thumb_status_idx').on(t.thumbPath, t.status),
+])
 
 export const tipCategories = sqliteTable(
   'tip_categories',

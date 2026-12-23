@@ -1,6 +1,6 @@
 'use client'
 
-import { mediaUrl } from '@/lib/media-url'
+import { isVideo, mediaUrl } from '@/lib/media-url'
 import { useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -16,7 +16,7 @@ export default function TipCard({ tip }: TipCardProps) {
   const [imgError, setImgError] = useState(false)
   const thumbSrc = mediaUrl(tip.thumbPath ?? tip.mediaPath)
 
-  const video = !tip.thumbPath && tip.mediaPath.startsWith('/data/media/') && /\.(mp4|mov)$/i.test(tip.mediaPath)
+  const video = !tip.thumbPath && isVideo(tip.mediaPath)
 
   return (
     <Link href={`/tips/${tip.id}`} className="block group">

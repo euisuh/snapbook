@@ -3,7 +3,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import type { Metadata } from 'next'
 import { Badge } from '@/components/ui/badge'
-import { mediaUrl } from '@/lib/media-url'
+import { isVideo, mediaUrl } from '@/lib/media-url'
 import { listTips } from '@/lib/tips'
 
 export async function generateMetadata({
@@ -15,14 +15,16 @@ export async function generateMetadata({
   const [tip] = listTips({ id })
   if (!tip) return { title: 'Tip not found' }
   const origin = process.env.SITE_URL || 'http://localhost:3000'
-  const imageUrl = new URL(mediaUrl(tip.thumbPath ?? tip.mediaPath), origin).href
+  // Legacy video tips have no poster; leave og:image out rather than point it at an .mp4.
+  const preview = tip.thumbPath ?? (isVideo(tip.mediaPath) ? null : tip.mediaPath)
+  const imageUrl = preview && new URL(mediaUrl(preview), origin).href
   return {
     title: `${tip.title} — Snapbook`,
     description: tip.notes ?? undefined,
     openGraph: {
       title: tip.title,
       description: tip.notes ?? undefined,
-      images: [{ url: imageUrl }],
+      images: imageUrl ? [{ url: imageUrl }] : undefined,
     },
   }
 }
@@ -32,8 +34,8 @@ export default async function TipPage({ params }: { params: Promise<{ id: string
   const [tip] = listTips({ id })
   if (!tip) notFound()
 
-  const imageUrl = mediaUrl(tip.thumbPath ?? tip.mediaPath)
-  const video = !tip.thumbPath && tip.mediaPath.startsWith('/data/media/') && /\.(mp4|mov)$/i.test(tip.mediaPath)
+  const video = isVideo(tip.mediaPath)
+  const imageUrl = mediaUrl(tip.mediaPath)
   const formattedDate = new Date(tip.createdAt).toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'short',
@@ -61,7 +63,7 @@ export default async function TipPage({ params }: { params: Promise<{ id: string
         {/* Full image */}
         <div className="relative aspect-[4/3] w-full rounded-lg overflow-hidden bg-zinc-100">
           {video ? (
-            <video src={imageUrl} aria-label={tip.title} controls className="h-full w-full" />
+            <video src={imageUrl} poster={tip.thumbPath ? mediaUrl(tip.thumbPath) : undefined} aria-label={tip.title} controls className="h-full w-full" />
           ) : <Image
             src={imageUrl}
             alt={tip.title}

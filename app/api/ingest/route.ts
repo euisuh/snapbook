@@ -11,14 +11,18 @@ import { mediaRef, THUMBS_DIR } from '@/lib/paths'
 import { sourceVideoUrl } from '@/lib/source-video'
 import path from 'node:path'
 
-let processing = false
+declare global {
+  var snapbookIngestActive: boolean | undefined
+}
 
 export async function GET(request: NextRequest) {
   const denied = await requireAdmin(request)
   if (denied) return denied
   const { id, sourceUrl, status, errorMsg, createdAt } = ingestedVideos
+  const requested = Number(request.nextUrl.searchParams.get('limit'))
+  const limit = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 200) : 200
   return NextResponse.json(db.select({ id, sourceUrl, status, errorMsg, createdAt })
-    .from(ingestedVideos).orderBy(desc(createdAt)).all())
+    .from(ingestedVideos).orderBy(desc(createdAt)).limit(limit).all())
 }
 
 export async function POST(request: NextRequest) {
@@ -28,12 +32,12 @@ export async function POST(request: NextRequest) {
   const url = sourceVideoUrl(body?.url)
   if (!url) return NextResponse.json({ error: 'Use an HTTPS video URL from YouTube, Instagram or TikTok' }, { status: 400 })
   if (!process.env.INGEST_PROXY) return NextResponse.json({ error: 'Video ingest requires a configured proxy' }, { status: 503 })
-  if (processing) return NextResponse.json({ error: 'Another video is processing' }, { status: 429 })
+  if (globalThis.snapbookIngestActive) return NextResponse.json({ error: 'Another video is processing' }, { status: 429 })
   const id = createId()
   db.insert(ingestedVideos).values({
     id, sourceUrl: url.href, status: 'processing', createdAt: Date.now(),
   }).run()
-  processing = true
+  globalThis.snapbookIngestActive = true
   after(async () => {
     let stage = 'Video download'
     try {
@@ -56,7 +60,7 @@ export async function POST(request: NextRequest) {
         status: 'error', errorMsg: `${stage} failed. Check the server log for details.`,
       }).where(eq(ingestedVideos.id, id)).run()
     } finally {
-      processing = false
+      globalThis.snapbookIngestActive = false
     }
   })
   return NextResponse.json({ id }, { status: 202 })

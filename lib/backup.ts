@@ -1,0 +1,55 @@
+import Database from 'better-sqlite3'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+const FOLDERS = ['media', 'thumbs', 'frames'] as const
+const ALLOWED = new RegExp(`^(\\./)?(db\\.sqlite|manifest\\.json|(${FOLDERS.join('|')})(/.*)?)$`)
+
+export interface Manifest {
+  format: 'snapbook-backup'
+  version: 1
+  createdAt: string
+  tips: number
+}
+
+/** Writes one .tar.gz holding a consistent SQLite snapshot, the media folders and a manifest. */
+export function exportLibrary(archive: string, dirs: { db: string; media: string; thumbs: string; frames: string }) {
+  const stage = mkdtempSync(path.join(tmpdir(), 'snapbook-export-'))
+  try {
+    const sqlite = new Database(dirs.db, { readonly: true })
+    try {
+      sqlite.exec(`VACUUM INTO '${path.join(stage, 'db.sqlite').replaceAll("'", "''")}'`) // safe while the app is running
+      const { n } = sqlite.prepare('SELECT count(*) AS n FROM tips').get() as { n: number }
+      const manifest: Manifest = { format: 'snapbook-backup', version: 1, createdAt: new Date().toISOString(), tips: n }
+      writeFileSync(path.join(stage, 'manifest.json'), JSON.stringify(manifest, null, 2))
+    } finally {
+      sqlite.close()
+    }
+    const present = FOLDERS.filter((name) => existsSync(dirs[name]))
+    for (const name of present) symlinkSync(dirs[name], path.join(stage, name))
+    execFileSync('tar', ['-czhf', path.resolve(archive), '-C', stage, 'db.sqlite', 'manifest.json', ...present])
+  } finally {
+    rmSync(stage, { recursive: true, force: true })
+  }
+}
+
+/** Restores into a new or empty directory. Run the app on it to apply any newer migrations. */
+export function restoreLibrary(archive: string, target: string) {
+  const entries = execFileSync('tar', ['-tzf', path.resolve(archive)], { encoding: 'utf8' }).split('\n').filter(Boolean)
+  const bad = entries.find((entry) => !ALLOWED.test(entry) || entry.split('/').includes('..'))
+  if (bad) throw new Error(`Refusing archive: unexpected entry ${bad}`)
+  if (existsSync(target) && readdirSync(target).length) throw new Error(`Refusing to restore into non-empty ${target}`)
+  mkdirSync(target, { recursive: true })
+  execFileSync('tar', ['-xzf', path.resolve(archive), '-C', target])
+  const manifest = JSON.parse(readFileSync(path.join(target, 'manifest.json'), 'utf8')) as Manifest
+  if (manifest.format !== 'snapbook-backup' || manifest.version !== 1) throw new Error('Unsupported backup manifest')
+  const sqlite = new Database(path.join(target, 'db.sqlite'), { readonly: true })
+  try {
+    if (sqlite.pragma('integrity_check', { simple: true }) !== 'ok') throw new Error('Restored database failed integrity check')
+  } finally {
+    sqlite.close()
+  }
+  return manifest
+}
