@@ -1,9 +1,9 @@
 import path from 'node:path'
-import { realpath } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 
-export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? './data')
-export const MEDIA_DIR = path.resolve(process.env.MEDIA_DIR ?? path.join(DATA_DIR, 'media'))
-export const THUMBS_DIR = path.resolve(process.env.THUMBS_DIR ?? path.join(DATA_DIR, 'thumbs'))
+export const DATA_DIR = path.resolve(/* turbopackIgnore: true */ process.env.DATA_DIR ?? './data')
+export const MEDIA_DIR = path.resolve(/* turbopackIgnore: true */ process.env.MEDIA_DIR ?? path.join(DATA_DIR, 'media'))
+export const THUMBS_DIR = path.resolve(/* turbopackIgnore: true */ process.env.THUMBS_DIR ?? path.join(DATA_DIR, 'thumbs'))
 export const FRAMES_DIR = path.join(DATA_DIR, 'frames')
 
 const folders = { media: MEDIA_DIR, thumbs: THUMBS_DIR, frames: FRAMES_DIR }
@@ -19,8 +19,14 @@ export async function existingStorageFile(segments: string[]) {
   const file = storagePath(segments)
   if (!file) return null
   const root = folders[segments[0] as keyof typeof folders]
-  const [actual, actualRoot] = await Promise.all([realpath(file), realpath(root)])
+  const [actual, actualRoot] = await Promise.all([realpath(/* turbopackIgnore: true */ file), realpath(/* turbopackIgnore: true */ root)])
   return actual.startsWith(actualRoot + path.sep) ? actual : null
+}
+
+/** Real path of a stored ref ('/data/<folder>/...') if it is a regular file inside its root, else null. */
+export async function storedFile(ref: string) {
+  const actual = await existingStorageFile(ref.slice(6).split('/')).catch(() => null)
+  return actual && (await stat(actual).catch(() => null))?.isFile() ? actual : null
 }
 
 export function mediaRef(value: string) {

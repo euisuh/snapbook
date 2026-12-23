@@ -4,12 +4,14 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "demo:seed": "node --import tsx scripts/seed-demo.ts"
+    "demo:seed": "node --import tsx scripts/seed-demo.ts",
+    "backup": "node --import tsx scripts/backup.ts",
+    "build:backup": "esbuild scripts/backup.ts --bundle --platform=node --format=esm --external:better-sqlite3 --outfile=dist/backup.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",
@@ -44,10 +46,12 @@
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6.0.1",
     "drizzle-kit": "^0.31.10",
+    "esbuild": "^0.27.7",
     "eslint": "^9",
     "eslint-config-next": "16.5.2",
     "jsdom": "^29.0.2",
     "tailwindcss": "^4",
+    "tsx": "^4.21.0",
     "typescript": "^5",
     "vitest": "^4.1.5"
   }

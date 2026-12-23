@@ -16,5 +16,31 @@ jobs:
       - run: npm ci
       - run: npm run lint -- --max-warnings 0
       - run: npm run typecheck
+      - name: Install FFmpeg for video integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - run: npm test
       - run: npm run build
+      - name: Standalone build must not contain repo internals
+        run: test ! -e .next/standalone/.git && ! ls .next/standalone/.env* 2>/dev/null && test ! -d .next/standalone/docs && test -z "$(find .next/standalone -name '*.test.*' -not -path '*/node_modules/*')"
+      - name: Demo seed smoke test
+        run: npm run demo:seed -- "$RUNNER_TEMP/demo-data"
+
+  # Catches Dockerfile, relay and migration breakage before it reaches main. Release runs its own smoke test.
+  docker:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      ADMIN_PASSWORD: compose-smoke-test
+      JWT_SECRET: compose-smoke-test-session-key-only
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - run: docker compose up --build --detach --wait
+      - run: curl --fail --silent --show-error --retry 10 --retry-all-errors http://127.0.0.1:3000/api/categories
+      - run: docker compose exec -T snapbook node backup.mjs export /data/backup.tar.gz
+      - run: docker compose exec -T snapbook node backup.mjs restore /data/backup.tar.gz /tmp/restored
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down --volumes

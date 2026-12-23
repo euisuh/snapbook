@@ -68,6 +68,8 @@ describe('POST /api/ingest', () => {
       const task = vi.mocked(after).mock.calls[0][0]
       if (typeof task !== 'function') throw new Error('Expected a scheduled job')
       await task()
+      // Flag must reset after a failed job or every later ingest would 429.
+      expect(globalThis.snapbookIngestActive).toBe(false)
       const { removeIngestFiles } = await import('@/lib/media/cleanup')
       expect(removeIngestFiles).toHaveBeenCalledWith('vid-new-id', undefined)
       expect(mockUpdate.set).toHaveBeenCalledWith({

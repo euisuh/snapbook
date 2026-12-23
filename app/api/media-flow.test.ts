@@ -23,7 +23,7 @@ const { db } = await import('@/lib/db')
 const { categories, ingestedVideos, tipCategories, tips } = await import('@/lib/db/schema')
 const { eq } = await import('drizzle-orm')
 const { GET: media, HEAD: head } = await import('./media/[...path]/route')
-const { POST: upload } = await import('./upload/route')
+const { POST: upload, DELETE: deleteUpload } = await import('./upload/route')
 const { POST: capture } = await import('./ingest/[id]/capture/route')
 const { GET: ingest, DELETE: deleteIngest } = await import('./ingest/[id]/route')
 const { GET: listIngest } = await import('./ingest/route')
@@ -65,6 +65,17 @@ describe('media publication', () => {
     expect(served.headers.get('x-content-type-options')).toBe('nosniff')
     expect(served.headers.get('content-type')).toBe('image/jpeg')
     expect((await served.arrayBuffer()).byteLength).toBeGreaterThan(0)
+  })
+
+  it('refuses to delete an upload id that belongs to an ingest', async () => {
+    const id = 'processingingest1'
+    db.insert(ingestedVideos).values({ id, sourceUrl: 'https://youtu.be/x', status: 'processing', createdAt: 1 }).run()
+    await mkdir(path.join(data, 'custom-media'), { recursive: true })
+    const partial = path.join(data, 'custom-media', `${id}.mp4.part`)
+    await writeFile(partial, 'partial')
+    const response = await deleteUpload(req('/api/upload', { method: 'DELETE', auth: true, json: { id } }))
+    expect(response.status).toBe(409)
+    expect((await stat(partial)).isFile()).toBe(true)
   })
 
   it('keeps ingest private and publishes a captured frame at its nested URL and timestamp', async () => {
@@ -109,12 +120,17 @@ describe('media publication', () => {
     const invalid = await getMedia(review.videoUrl, { auth: true, range: 'bytes=9-1' })
     expect(invalid.status).toBe(416)
     expect(invalid.headers.get('content-range')).toBe('bytes */10')
+    const multi = await getMedia(review.videoUrl, { auth: true, range: 'bytes=0-1,5-6' })
+    expect(multi.status).toBe(200)
+    expect((await multi.arrayBuffer()).byteLength).toBe(10)
     await mkdir(path.join(data, 'custom-media/directory.mp4'))
     expect((await getMedia('/api/media/media/directory.mp4', { auth: true })).status).toBe(404)
   })
 })
 
 it('rolls back tip creation and category edits with unknown category IDs', async () => {
+  await mkdir(path.join(data, 'custom-media'), { recursive: true })
+  await writeFile(path.join(data, 'custom-media/example.jpg'), 'fixture')
   const [category] = db.select().from(categories).limit(1).all()
   const payload = { title: 'Original', mediaType: 'screenshot', mediaPath: '/data/media/example.jpg' }
   const post = (categoryIds: string[]) =>
@@ -190,7 +206,11 @@ it('keeps shared assets and then reclaims ingest files after the last tip is del
   expect((await removeTip('cleanup-first')).status).toBe(200)
   expect((await stat(frame)).isFile()).toBe(true)
   expect((await removeTip('cleanup-last')).status).toBe(200)
-  await expect(stat(frame)).rejects.toMatchObject({ code: 'ENOENT' })
+  // Frame stays while its ingest exists so it can be picked again on the review page.
+  expect((await stat(frame)).isFile()).toBe(true)
+  globalThis.snapbookCaptureId = id
+  expect((await remove()).status).toBe(409)
+  globalThis.snapbookCaptureId = undefined
   expect((await remove()).status).toBe(200)
   for (const file of [partial, frames, thumb]) await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' })
 })
@@ -262,6 +282,8 @@ it('bounds API and RSS results before joining categories and filters across the 
 })
 
 it('cleans source URLs during publication and on reads of legacy tips', async () => {
+  await mkdir(path.join(data, 'custom-media'), { recursive: true })
+  await writeFile(path.join(data, 'custom-media/sample.jpg'), 'fixture')
   const sourceUrl = 'https://www.youtube.com/watch?v=public&list=private&si=tracked#fragment'
   const response = await save(req('/api/tips', { method: 'POST', auth: true, json: {
     title: 'Privacy sample', mediaType: 'screenshot', mediaPath: '/data/media/sample.jpg', frameTimeMs: 6200, sourceUrl,
@@ -291,4 +313,96 @@ it('keeps published media when the database refuses to delete the tip', async ()
   } finally {
     failure.mockRestore()
   }
+})
+
+async function uploadJpeg() {
+  const jpeg = await sharp({ create: { width: 900, height: 600, channels: 3, background: 'blue' } }).jpeg().toBuffer()
+  const form = new FormData()
+  form.set('file', new File([new Uint8Array(jpeg)], 'a.jpg', { type: 'image/jpeg' }))
+  const response = await upload(req('/api/upload', { method: 'POST', auth: true, form }))
+  expect(response.status).toBe(201)
+  return response.json() as Promise<{ id: string; mediaPath: string; thumbPath: string; mediaUrl: string; thumbUrl: string }>
+}
+
+it('caches published media forever with validators and keeps unpublished files uncached', async () => {
+  const asset = await uploadJpeg()
+  const privateResponse = await getMedia(asset.mediaUrl, { auth: true })
+  expect(privateResponse.headers.get('cache-control')).toBe('private, no-store')
+  await save(req('/api/tips', { method: 'POST', auth: true, json: { ...asset, title: 'Cached' } }))
+  const first = await getMedia(asset.thumbUrl)
+  expect(first.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+  const etag = first.headers.get('etag')!
+  expect(etag).toBeTruthy()
+  expect(first.headers.get('last-modified')).toBeTruthy()
+  const again = media(new NextRequest(new URL(asset.thumbUrl, 'http://localhost'), { headers: { 'if-none-match': etag } }),
+    { params: Promise.resolve({ path: asset.thumbUrl.slice('/api/media/'.length).split('/') }) })
+  expect((await again).status).toBe(304)
+})
+
+it('generates a thumbnail for captured-frame tips', async () => {
+  const id = 'frame-thumb-video'
+  db.insert(ingestedVideos).values({ id, sourceUrl: 'https://youtu.be/t', status: 'ready', createdAt: 1 }).run()
+  await mkdir(path.join(data, 'frames', id), { recursive: true })
+  await sharp({ create: { width: 1280, height: 720, channels: 3, background: 'green' } }).jpeg().toFile(path.join(data, 'frames', id, 'f.jpg'))
+  const saved = await save(req('/api/tips', { method: 'POST', auth: true, json: {
+    title: 'Frame', mediaType: 'video_frame', videoId: id, mediaPath: `/data/frames/${id}/f.jpg`, frameTimeMs: 1,
+  } }))
+  expect(saved.status).toBe(201)
+  const { id: tipId } = await saved.json()
+  const row = db.select().from(tips).where(eq(tips.id, tipId)).get()!
+  expect(row.thumbPath).toBe(`/data/thumbs/${tipId}.jpg`)
+  expect((await sharp(path.join(data, 'thumbs', `${tipId}.jpg`)).metadata()).width).toBe(640)
+})
+
+it('reclaims an upload whose tip failed, via the cleanup call and via the sweep', async () => {
+  const { sweepOrphans } = await import('@/lib/media/cleanup')
+  const exists = (ref: string) => stat(path.join(ref.includes('/thumbs/') ? path.join(data, 'thumbs') : path.join(data, 'custom-media'),
+    path.basename(ref))).then(() => true, () => false)
+  const failed = await uploadJpeg()
+  const bad = await save(req('/api/tips', { method: 'POST', auth: true, json: { ...failed, title: 'Bad', categoryIds: ['unknown'] } }))
+  expect(bad.status).toBe(400)
+  const kept = await uploadJpeg()
+  expect((await save(req('/api/tips', { method: 'POST', auth: true, json: { ...kept, title: 'Kept' } }))).status).toBe(201)
+  expect(await exists(failed.mediaPath)).toBe(true)
+
+  expect(sweepOrphans(60 * 60 * 1000)).toEqual([]) // too new
+  const removed = sweepOrphans(60 * 60 * 1000, Date.now() + 2 * 60 * 60 * 1000)
+  expect(removed).toEqual(expect.arrayContaining([failed.mediaPath, failed.thumbPath]))
+  expect(removed).not.toContain(kept.mediaPath)
+  expect(await exists(failed.mediaPath)).toBe(false)
+  expect(await exists(kept.mediaPath)).toBe(true)
+
+  const second = await uploadJpeg()
+  const { DELETE: discard } = await import('./upload/route')
+  const body = (id: string) => req('/api/upload', { method: 'DELETE', auth: true, json: { id } })
+  expect((await discard(req('/api/upload', { method: 'DELETE', json: { id: second.id } }))).status).toBe(401)
+  expect((await discard(body(second.id))).status).toBe(200)
+  expect(await exists(second.mediaPath)).toBe(false)
+  expect(await exists(second.thumbPath)).toBe(false)
+  expect((await discard(body(kept.id))).status).toBe(200)
+  expect(await exists(kept.mediaPath)).toBe(true) // referenced by a tip
+})
+
+it('keeps ingest files when the database refuses to delete the ingest', async () => {
+  const id = 'ingest-delete-failure'
+  const file = path.join(data, 'custom-media', id + '.mp4')
+  await writeFile(file, 'video')
+  db.insert(ingestedVideos).values({ id, sourceUrl: 'https://youtu.be/x', status: 'ready', createdAt: 1, mediaPath: `/data/media/${id}.mp4` }).run()
+  const failure = vi.spyOn(db, 'delete').mockImplementationOnce(() => { throw new Error('SQLITE_BUSY') })
+  try {
+    await expect(deleteIngest(req('/api/ingest/' + id, { method: 'DELETE', auth: true }), {
+      params: Promise.resolve({ id }),
+    })).rejects.toThrow('SQLITE_BUSY')
+    expect(await stat(file)).toBeTruthy()
+  } finally {
+    failure.mockRestore()
+  }
+})
+
+it('treats category names case-insensitively', async () => {
+  const { POST: addCategory } = await import('./categories/route')
+  const add = (name: string) => addCategory(req('/api/categories', { method: 'POST', auth: true, json: { name } }))
+  expect((await add('Golden Hour')).status).toBe(201)
+  expect((await add('golden hour')).status).toBe(409)
+  expect((await add('LIGHTING')).status).toBe(409) // preset
 })

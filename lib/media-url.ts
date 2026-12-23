@@ -7,3 +7,7 @@ export interface ReviewFrame {
   url: string
   timeMs: number | null
 }
+
+export function isVideo(mediaPath: string) {
+  return mediaPath.startsWith('/data/media/') && /\.(mp4|mov)$/i.test(mediaPath)
+}

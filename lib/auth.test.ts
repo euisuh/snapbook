@@ -30,6 +30,17 @@ describe('auth', () => {
   })
 })
 
+describe('session binding', () => {
+  afterEach(() => { process.env.ADMIN_PASSWORD = 'test-password-123' })
+
+  it('rejects a token after ADMIN_PASSWORD changes', async () => {
+    const { signToken, verifyToken } = await import('./auth')
+    const token = await signToken()
+    process.env.ADMIN_PASSWORD = 'a-different-password'
+    expect(await verifyToken(token)).toBe(false)
+  })
+})
+
 describe('auth config fails closed', () => {
   const saved = { ...process.env }
   afterEach(() => {

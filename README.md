@@ -35,7 +35,10 @@ specific release. The tag workflow builds amd64 and arm64 images.
 Install Node 24 LTS and run `npm ci`. Copy `.env.example` to `.env.local`, set
 the admin credentials and remove the container-specific path overrides if present.
 Run `npm run dev`. The local default stores everything in `./data`.
-Uploads accept files up to 100 MiB.
+Uploads accept files up to 100 MiB. The multipart body is buffered in memory
+while it is parsed, so budget about 100 MiB of RAM per concurrent upload. Video
+uploads are remuxed without metadata, which removes GPS location, device model
+and creation time. Images are re-encoded, which removes EXIF.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -48,6 +51,7 @@ Uploads accept files up to 100 MiB.
 | `MAX_VIDEO_SIZE_MB` | `500` | Download limit in MB, integer from 1 to 500. |
 | `SITE_URL` | `http://localhost:3000` | Public origin for RSS and Open Graph links. Set at runtime and recreate the container to apply changes. |
 | `TRUST_PROXY` | `0` locally, `1` in Compose | Set to `1` only when all requests arrive through a trusted proxy that overwrites `X-Real-IP`. |
+| `TRUSTED_FORWARDERS` | empty | Compose relay only. Comma-separated IPs or CIDRs of your reverse proxy as the relay sees it, for example `172.16.0.0/12`. For those peers the relay uses the rightmost `X-Forwarded-For` entry as the client IP, so each visitor gets their own login bucket. |
 
 For a local video install, use a proxy with the policy in
 [docker/squid.conf](docker/squid.conf) and restrict direct downloader egress.
@@ -80,7 +84,9 @@ locally. Finish reviewing and saving the frame in Snapbook.
 - In **Recent Tips**, choose **Edit** to change a saved title, notes or categories.
 - In **Ingest History**, choose **Delete** to remove a download and its frames.
   Delete its referencing tips first. Deleting a tip also removes its unshared
-  assets. Failed jobs clean up their partial downloads and frames.
+  assets. Failed jobs clean up their partial downloads and frames, and so do jobs interrupted by a restart (cleaned at next startup).
+- On a tip page, the **Composition guide** menu overlays rule-of-thirds, golden-ratio,
+  diagonal or center lines on an image. Video tips have no guide.
 - Share a gallery search by copying its URL. It keeps your category, search
   text and page.
 - Add `/feed.xml` to an RSS reader, or select a gallery category and use its
@@ -89,6 +95,26 @@ locally. Finish reviewing and saving the frame in Snapbook.
   feed is `/api/tips?category=<id>&q=<search>&page=1`. It returns up to 24 tips
   per page and sends a `Link` header when another page is available. Category
   IDs are listed in `/api/categories`.
+
+## Back up and restore
+
+```bash
+DATA_DIR=./data npm run backup -- export snapbook-backup.tar.gz
+npm run backup -- restore snapbook-backup.tar.gz ./restored   # target must be new or empty
+DATA_DIR=./restored npm run dev
+```
+
+The archive holds a consistent SQLite snapshot (taken while the app runs), media,
+thumbnails, captured frames and a manifest. Restore checks the archive paths and
+the database integrity, and refuses symlinks, hardlinks and special files. With Docker Compose, the image ships a compiled copy:
+
+```bash
+docker compose exec snapbook node backup.mjs export /data/backup.tar.gz
+docker compose cp snapbook:/data/backup.tar.gz .
+```
+
+Restore into a new, empty volume or directory with `node backup.mjs restore <archive> <new-directory>`.
+A failed restore leaves the target untouched. Newer migrations apply on the next start.
 
 ## Verify
 
@@ -101,16 +127,33 @@ npm run build
 
 The tests cover session guards, uploads, frame publication, Range responses,
 category rollback, bookmarklet sign-in continuation, tip editing, shared-file
-cleanup and RSS.
+cleanup, orphan sweeping, migrations from a v0.1.0 database, relay IP handling, ingest
+pipeline stages (mocked yt-dlp and ffmpeg), backup round trips and RSS.
 
 ## Deployment notes
 
 - Gallery and published tip assets are public. Admin pages, mutations, ingest
   history and unpublished assets require a valid session.
-- Login throttles five attempts per 15 minutes in memory. The Compose relay
-  overwrites `X-Real-IP` with the connecting socket address. Clients that share
-  an address through NAT or an upstream proxy share a bucket. Local installs
-  without a trusted proxy use one bucket. Production cookies are `Secure`.
+- Login throttles five failed attempts per 15 minutes per client IP, in memory.
+  The Compose relay overwrites `X-Real-IP` with the connecting socket address.
+  Behind Docker port mapping or an HTTPS reverse proxy that address is the
+  proxy, so every visitor shares one bucket and anyone can lock the admin out.
+  Set `TRUSTED_FORWARDERS` to the proxy's address range (check with
+  `docker compose logs web` or `docker network inspect`) and make the proxy
+  append the real client to `X-Forwarded-For`. Local installs without a
+  trusted proxy use one bucket. Production cookies are `Secure`.
+- The schema is versioned with Drizzle migrations in `drizzle/`, applied at
+  startup. v0.1.x volumes upgrade in place. Upgrading merges categories whose
+  names differed only by case. Back up first (see below).
+- Sessions are bound to `JWT_SECRET` and `ADMIN_PASSWORD`: changing either signs
+  everyone out. Logout only clears the cookie, so a copied token stays valid for
+  up to 24 hours unless you change one of them.
+- YouTube downloads prefer up to 1080p (video and audio merged locally by ffmpeg)
+  and fall back to progressive formats. A standalone build (`.next/standalone`)
+  does not include `drizzle/`; copy it next to `server.js` or set `MIGRATIONS_DIR`.
+- Published images and thumbnails are sent with `Cache-Control: public,
+  max-age=31536000, immutable`; unpublished files are never cached. Uploads that
+  never become a tip are deleted after 24 hours, checked at startup and every 6 hours.
 - Run one app instance per database. One ingest job runs at a time. Interrupted
   jobs are marked failed on startup and can be submitted again.
 - Ingest accepts supported HTTPS hosts and progressive HTTPS video formats.

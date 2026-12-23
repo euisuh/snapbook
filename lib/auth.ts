@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs'
 import { SignJWT, jwtVerify } from 'jose'
+import { createHash } from 'node:crypto'
 
 // Thrown when auth env vars are missing. Callers must fail closed (500), never fall back.
 export class AuthConfigError extends Error {
@@ -13,7 +14,10 @@ export function getJwtSecret(): Uint8Array {
   if (!secret || secret.length < MIN_SECRET_LENGTH) {
     throw new AuthConfigError(`JWT_SECRET must be set to at least ${MIN_SECRET_LENGTH} characters`)
   }
-  return new TextEncoder().encode(secret)
+  // Login itself fails closed without ADMIN_PASSWORD (getPasswordHash), so '' never signs a usable session.
+  const password = process.env.ADMIN_PASSWORD ?? ''
+  // Bound to the password: changing ADMIN_PASSWORD invalidates every session.
+  return createHash('sha256').update(secret).update('\0').update(password).digest()
 }
 
 // Lazy singleton — hashed once on first call, reused after

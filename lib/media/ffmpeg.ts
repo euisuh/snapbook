@@ -6,10 +6,10 @@ import { FRAMES_DIR } from '@/lib/paths'
 
 const localVideo = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,matroska,webm']
 
-function runFfmpeg(args: string[], description: string, onLine?: (line: string) => void) {
+function runFfmpeg(args: string[], description: string, onLine?: (line: string) => void, timeout = 120_000) {
   return new Promise<void>((resolve, reject) => {
     const proc = spawn('ffmpeg', ['-nostdin', '-y', ...args], {
-      timeout: 120_000, killSignal: 'SIGKILL', stdio: ['ignore', 'ignore', 'pipe'], env: mediaProcessEnv(),
+      timeout, killSignal: 'SIGKILL', stdio: ['ignore', 'ignore', 'pipe'], env: mediaProcessEnv(),
     })
     let tail = ''
     let partial = ''
@@ -43,7 +43,7 @@ export async function extractSceneFrames(videoPath: string, videoId: string, thr
     if (match && Number(match[1]) < 100) {
       timestamps[Number(match[1])] = Math.max(0, Math.round(Number(match[2]) * 1000))
     }
-  })
+  }, 10 * 60_000) // scene detect decodes the whole video; long 1080p sources outlast the 2 min default
   await writeFile(path.join(dir, 'timestamps.json'), JSON.stringify(timestamps))
   const files = await readdir(dir)
   return files.filter((file) => /^\d{4}\.jpg$/.test(file)).sort().map((file) => path.join(dir, file))

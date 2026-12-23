@@ -114,6 +114,11 @@ export default function AddTipForm({ onSuccess, clip, timeMs = 0, tip, onCancel 
         mediaType: 'screenshot' | 'video_frame'
       }
 
+      const discardUpload = () => fetch('/api/upload', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: uploadResult.id }),
+      }).catch(() => undefined)
       const tipRes = await fetch('/api/tips', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -127,6 +132,7 @@ export default function AddTipForm({ onSuccess, clip, timeMs = 0, tip, onCancel 
         }),
       })
       if (!tipRes.ok) {
+        await discardUpload()
         const err = await tipRes.json().catch(() => ({}))
         throw new Error((err as { error?: string }).error ?? 'Failed to save tip')
       }

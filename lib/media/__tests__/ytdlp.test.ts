@@ -36,6 +36,16 @@ describe('downloadVideo', () => {
     expect(result.mediaPath).toBe('/data/media/abc123.mp4')
   })
 
+  it('prefers merged 1080p mp4 and falls back to progressive formats', async () => {
+    const { spawn } = await import('child_process')
+    vi.mocked(spawn).mockImplementation(() => makeFakeProc('/data/media/abc123.mp4\n', 0))
+    const { downloadVideo } = await import('../ytdlp')
+    await downloadVideo('https://youtu.be/test', 'abc123')
+    const args = vi.mocked(spawn).mock.calls[0][1] as string[]
+    expect(args[args.indexOf('--format') + 1]).toMatch(/^bv\*\[height<=1080\].*\+ba.*\/b\[protocol=https\]\[ext=mp4\]/)
+    expect(args[args.indexOf('--merge-output-format') + 1]).toBe('mp4')
+  })
+
   it('passes only allowlisted environment variables to the downloader', async () => {
     vi.stubEnv('ADMIN_PASSWORD', 'test-admin-value')
     vi.stubEnv('JWT_SECRET', 'test-session-value')

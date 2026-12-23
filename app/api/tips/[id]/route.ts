@@ -3,7 +3,7 @@ import { mediaRef } from '@/lib/paths'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/admin-auth'
 import { db } from '@/lib/db'
-import { tips, tipCategories } from '@/lib/db/schema'
+import { ingestedVideos, tips, tipCategories } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { constraintError, listTips, validCategoryIds } from '@/lib/tips'
 
@@ -61,6 +61,9 @@ export async function DELETE(request: NextRequest, { params }: Context) {
   for (const value of new Set([tip.mediaPath, tip.thumbPath])) {
     const ref = value && mediaRef(value)
     if (!ref || shared.has(ref) || sources.has(ref)) continue
+    // Scene frames belong to their ingest (review page lists them); DELETE /api/ingest/[id] and the sweep reclaim them.
+    const frameOwner = /^\/data\/frames\/([^/]+)\//.exec(ref)?.[1]
+    if (frameOwner && db.select({ id: ingestedVideos.id }).from(ingestedVideos).where(eq(ingestedVideos.id, frameOwner)).get()) continue
     try {
       removeMedia(ref)
     } catch {

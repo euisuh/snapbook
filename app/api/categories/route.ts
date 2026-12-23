@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
 
   const id = createId()
   const inserted = db.insert(categories).values({ id, name: name.trim(), isPreset: false })
-    .onConflictDoNothing({ target: categories.name }).run()
+    .onConflictDoNothing().run()
   if (!inserted.changes) return NextResponse.json({ error: 'Category already exists' }, { status: 409 })
   return NextResponse.json({ id, name: name.trim(), isPreset: false }, { status: 201 })
 }

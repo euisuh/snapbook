@@ -36,7 +36,12 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     const ref = media && mediaRef(media)
     if (ref) refs.delete(ref)
   }
-  removeIngestFiles(id, refs)
+  // Row first: if SQLite fails the ingest stays intact. Leftover files from a failed removal are swept later.
   db.delete(ingestedVideos).where(eq(ingestedVideos.id, id)).run()
+  try {
+    removeIngestFiles(id, refs)
+  } catch (error) {
+    console.error('Could not remove ingest files; the orphan sweep will retry', id, error)
+  }
   return NextResponse.json({ ok: true })
 }
