@@ -35,7 +35,10 @@ specific release. The tag workflow builds amd64 and arm64 images.
 Install Node 24 LTS and run `npm ci`. Copy `.env.example` to `.env.local`, set
 the admin credentials and remove the container-specific path overrides if present.
 Run `npm run dev`. The local default stores everything in `./data`.
-Uploads accept files up to 100 MiB.
+Uploads accept files up to 100 MiB. The multipart body is buffered in memory
+while it is parsed, so budget about 100 MiB of RAM per concurrent upload. Video
+uploads are remuxed without metadata, which removes GPS location, device model
+and creation time. Images are re-encoded, which removes EXIF.
 
 | Variable | Default | Purpose |
 |---|---|---|

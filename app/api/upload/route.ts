@@ -1,7 +1,7 @@
 import { mediaProcessEnv } from '@/lib/media/process-env'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/admin-auth'
-import { mkdir, open, rename, rm } from 'node:fs/promises'
+import { mkdir, open, rm } from 'node:fs/promises'
 import { createWriteStream } from 'node:fs'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -73,7 +73,12 @@ export async function POST(request: NextRequest) {
         '-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file', '-f', 'mov',
         '-i', tempPath, '-map', '0:v:0', '-frames:v', '1', '-f', 'null', '-',
       ], { timeout: 30_000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, env: mediaProcessEnv() })
-      await rename(tempPath, storedPath)
+      // Remux without metadata: iPhone/Android clips carry GPS, device and time tags that /api/media would publish.
+      await promisify(execFile)('ffmpeg', [
+        '-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'mov', '-i', tempPath,
+        '-map', '0:v:0', '-map', '0:a?', '-c', 'copy', '-map_metadata', '-1', '-map_chapters', '-1',
+        '-movflags', '+faststart', storedPath,
+      ], { timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, env: mediaProcessEnv() })
       // Poster frame so share previews and gallery cards never need the video itself.
       await generateVideoThumbnail(storedPath, path.join(THUMBS_DIR, `${id}.jpg`))
     }

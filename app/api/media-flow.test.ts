@@ -206,7 +206,11 @@ it('keeps shared assets and then reclaims ingest files after the last tip is del
   expect((await removeTip('cleanup-first')).status).toBe(200)
   expect((await stat(frame)).isFile()).toBe(true)
   expect((await removeTip('cleanup-last')).status).toBe(200)
-  await expect(stat(frame)).rejects.toMatchObject({ code: 'ENOENT' })
+  // Frame stays while its ingest exists so it can be picked again on the review page.
+  expect((await stat(frame)).isFile()).toBe(true)
+  globalThis.snapbookCaptureId = id
+  expect((await remove()).status).toBe(409)
+  globalThis.snapbookCaptureId = undefined
   expect((await remove()).status).toBe(200)
   for (const file of [partial, frames, thumb]) await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' })
 })
