@@ -2,7 +2,7 @@
 import { afterAll, describe, expect, it } from 'vitest'
 import Database from 'better-sqlite3'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { exportLibrary, restoreLibrary } from '../backup'
@@ -46,5 +46,23 @@ describe('backup', () => {
     const archive = path.join(root, 'linky.tar.gz')
     execFileSync('tar', ['-czf', archive, '-C', stage, 'media'])
     expect(() => restoreLibrary(archive, path.join(root, 'never-links'))).toThrow(/links and special files/)
+  })
+
+  it('leaves no target behind when the archive is truncated or invalid, and allows a retry', () => {
+    const src = path.join(root, 'trunc-src')
+    mkdirSync(src, { recursive: true })
+    const sqlite = new Database(path.join(src, 'db.sqlite'))
+    sqlite.exec("CREATE TABLE tips (id TEXT); INSERT INTO tips VALUES ('t1')")
+    sqlite.close()
+    const good = path.join(root, 'trunc-good.tar.gz')
+    exportLibrary(good, { db: path.join(src, 'db.sqlite'), media: path.join(src, 'm'), thumbs: path.join(src, 't'), frames: path.join(src, 'f') })
+    const bytes = readFileSync(good)
+    const bad = path.join(root, 'trunc-bad.tar.gz')
+    writeFileSync(bad, bytes.subarray(0, Math.floor(bytes.length / 2)))
+    const target = path.join(root, 'trunc-target')
+    expect(() => restoreLibrary(bad, target)).toThrow()
+    expect(existsSync(target)).toBe(false)
+    expect(readdirSync(root).filter((name) => name.startsWith('.restore-'))).toEqual([])
+    expect(restoreLibrary(good, target).tips).toBe(1)
   })
 })

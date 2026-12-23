@@ -101,8 +101,15 @@ DATA_DIR=./restored npm run dev
 
 The archive holds a consistent SQLite snapshot (taken while the app runs), media,
 thumbnails, captured frames and a manifest. Restore checks the archive paths and
-the database integrity, and refuses symlinks, hardlinks and special files. In Docker, run the commands with the data volume mounted
-at `/data` and `DATA_DIR=/data`. Newer migrations apply on the next start.
+the database integrity, and refuses symlinks, hardlinks and special files. With Docker Compose, the image ships a compiled copy:
+
+```bash
+docker compose exec snapbook node backup.mjs export /data/backup.tar.gz
+docker compose cp snapbook:/data/backup.tar.gz .
+```
+
+Restore into a new, empty volume or directory with `node backup.mjs restore <archive> <new-directory>`.
+A failed restore leaves the target untouched. Newer migrations apply on the next start.
 
 ## Verify
 

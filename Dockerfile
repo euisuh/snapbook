@@ -15,6 +15,7 @@ RUN npm ci
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
+RUN npm run build:backup
 
 FROM ${NODE_IMAGE} AS runner
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 python3-pip ffmpeg \
@@ -26,6 +27,7 @@ COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=builder --chown=node:node /app/drizzle ./drizzle
+COPY --from=builder --chown=node:node /app/dist/backup.mjs ./backup.mjs
 COPY docker/relay.mjs ./relay.mjs
 RUN mkdir -p /data && chown node:node /data
 ENV DATA_DIR=/data NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0

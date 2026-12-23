@@ -10,8 +10,10 @@ import { existingStorageFile, storagePath } from '@/lib/paths'
 import { requireAdmin } from '@/lib/admin-auth'
 
 function byteRange(header: string, size: number) {
+  // Anything but one well-formed range is ignored (RFC 9110 14.2): the caller sends the whole file.
   const match = /^bytes=(\d*)-(\d*)$/.exec(header)
-  if (!match || !size || (!match[1] && !match[2])) return null
+  if (!match || (!match[1] && !match[2])) return 'ignore' as const
+  if (!size) return null
   const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]))
   const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1
   return start <= end ? { start, end } : null
@@ -54,7 +56,8 @@ async function serve(
   }
 
   const rangeHeader = request.headers.get('range')
-  const range = rangeHeader === null ? null : byteRange(rangeHeader, stat.size)
+  const parsed = rangeHeader === null ? null : byteRange(rangeHeader, stat.size)
+  const range = parsed === 'ignore' ? null : parsed
   const headers = new Headers({
     'Accept-Ranges': 'bytes',
     'Content-Type': contentType,
@@ -73,7 +76,7 @@ async function serve(
       }) })
     }
   }
-  if (rangeHeader !== null && !range) {
+  if (parsed === null && rangeHeader !== null) {
     await handle.close()
     headers.set('Content-Range', `bytes */${stat.size}`)
     return new NextResponse(null, { status: 416, headers })

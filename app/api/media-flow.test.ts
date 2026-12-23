@@ -23,7 +23,7 @@ const { db } = await import('@/lib/db')
 const { categories, ingestedVideos, tipCategories, tips } = await import('@/lib/db/schema')
 const { eq } = await import('drizzle-orm')
 const { GET: media, HEAD: head } = await import('./media/[...path]/route')
-const { POST: upload } = await import('./upload/route')
+const { POST: upload, DELETE: deleteUpload } = await import('./upload/route')
 const { POST: capture } = await import('./ingest/[id]/capture/route')
 const { GET: ingest, DELETE: deleteIngest } = await import('./ingest/[id]/route')
 const { GET: listIngest } = await import('./ingest/route')
@@ -65,6 +65,17 @@ describe('media publication', () => {
     expect(served.headers.get('x-content-type-options')).toBe('nosniff')
     expect(served.headers.get('content-type')).toBe('image/jpeg')
     expect((await served.arrayBuffer()).byteLength).toBeGreaterThan(0)
+  })
+
+  it('refuses to delete an upload id that belongs to an ingest', async () => {
+    const id = 'processingingest1'
+    db.insert(ingestedVideos).values({ id, sourceUrl: 'https://youtu.be/x', status: 'processing', createdAt: 1 }).run()
+    await mkdir(path.join(data, 'custom-media'), { recursive: true })
+    const partial = path.join(data, 'custom-media', `${id}.mp4.part`)
+    await writeFile(partial, 'partial')
+    const response = await deleteUpload(req('/api/upload', { method: 'DELETE', auth: true, json: { id } }))
+    expect(response.status).toBe(409)
+    expect((await stat(partial)).isFile()).toBe(true)
   })
 
   it('keeps ingest private and publishes a captured frame at its nested URL and timestamp', async () => {
@@ -109,6 +120,9 @@ describe('media publication', () => {
     const invalid = await getMedia(review.videoUrl, { auth: true, range: 'bytes=9-1' })
     expect(invalid.status).toBe(416)
     expect(invalid.headers.get('content-range')).toBe('bytes */10')
+    const multi = await getMedia(review.videoUrl, { auth: true, range: 'bytes=0-1,5-6' })
+    expect(multi.status).toBe(200)
+    expect((await multi.arrayBuffer()).byteLength).toBe(10)
     await mkdir(path.join(data, 'custom-media/directory.mp4'))
     expect((await getMedia('/api/media/media/directory.mp4', { auth: true })).status).toBe(404)
   })

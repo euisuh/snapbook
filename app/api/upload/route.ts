@@ -12,6 +12,9 @@ import { generateVideoThumbnail } from '@/lib/media/ffmpeg'
 import { MEDIA_DIR, THUMBS_DIR } from '@/lib/paths'
 import { ingestMediaRefs, ingestSourceRefs, removeMedia, tipMediaRefs } from '@/lib/media/cleanup'
 import { mediaUrl } from '@/lib/media-url'
+import { eq } from 'drizzle-orm'
+import { db } from '@/lib/db'
+import { ingestedVideos } from '@/lib/db/schema'
 
 const formats = {
   'image/jpeg': ['jpg', 'jpeg'], 'image/png': ['png', 'png'], 'image/webp': ['webp', 'webp'],
@@ -90,6 +93,10 @@ export async function DELETE(request: NextRequest) {
   const body = await request.json().catch(() => null)
   const id = body?.id
   if (typeof id !== 'string' || !/^[a-z0-9]{10,40}$/.test(id)) return NextResponse.json({ error: 'Invalid upload id' }, { status: 400 })
+  // An ingest id names a download that may still be in flight; DELETE /api/ingest/[id] owns that cleanup.
+  if (db.select({ id: ingestedVideos.id }).from(ingestedVideos).where(eq(ingestedVideos.id, id)).get()) {
+    return NextResponse.json({ error: 'Id belongs to a video ingest' }, { status: 409 })
+  }
   const refs = ingestMediaRefs(id)
   const used = new Set([...tipMediaRefs(), ...ingestSourceRefs()])
   for (const ref of refs) if (!used.has(ref)) removeMedia(ref)

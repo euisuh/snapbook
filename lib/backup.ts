@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -45,15 +45,24 @@ export function restoreLibrary(archive: string, target: string) {
   const bad = entries.find((entry) => !ALLOWED.test(entry) || entry.split('/').includes('..'))
   if (bad) throw new Error(`Refusing archive: unexpected entry ${bad}`)
   if (existsSync(target) && readdirSync(target).length) throw new Error(`Refusing to restore into non-empty ${target}`)
-  mkdirSync(target, { recursive: true })
-  execFileSync('tar', ['-xzf', path.resolve(archive), '--no-same-owner', '-C', target])
-  const manifest = JSON.parse(readFileSync(path.join(target, 'manifest.json'), 'utf8')) as Manifest
-  if (manifest.format !== 'snapbook-backup' || manifest.version !== 1) throw new Error('Unsupported backup manifest')
-  const sqlite = new Database(path.join(target, 'db.sqlite'), { readonly: true })
+  // Extract and validate beside the target, then rename: a failed restore never leaves a half-written target.
+  mkdirSync(path.dirname(path.resolve(target)), { recursive: true })
+  const stage = mkdtempSync(path.join(path.dirname(path.resolve(target)), '.restore-'))
   try {
-    if (sqlite.pragma('integrity_check', { simple: true }) !== 'ok') throw new Error('Restored database failed integrity check')
-  } finally {
-    sqlite.close()
+    execFileSync('tar', ['-xzf', path.resolve(archive), '--no-same-owner', '-C', stage])
+    const manifest = JSON.parse(readFileSync(path.join(stage, 'manifest.json'), 'utf8')) as Manifest
+    if (manifest.format !== 'snapbook-backup' || manifest.version !== 1) throw new Error('Unsupported backup manifest')
+    const sqlite = new Database(path.join(stage, 'db.sqlite'), { readonly: true })
+    try {
+      if (sqlite.pragma('integrity_check', { simple: true }) !== 'ok') throw new Error('Restored database failed integrity check')
+    } finally {
+      sqlite.close()
+    }
+    if (existsSync(target)) rmdirSync(target) // empty, checked above
+    renameSync(stage, target)
+    return manifest
+  } catch (error) {
+    rmSync(stage, { recursive: true, force: true })
+    throw error
   }
-  return manifest
 }
