@@ -16,6 +16,10 @@ jobs:
       - run: npm ci
       - run: npm run lint -- --max-warnings 0
       - run: npm run typecheck
+      - name: Install FFmpeg for video integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - run: npm test
       - run: npm run build
       - name: Standalone build must not contain repo internals
