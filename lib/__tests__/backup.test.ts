@@ -65,4 +65,20 @@ describe('backup', () => {
     expect(readdirSync(root).filter((name) => name.startsWith('.restore-'))).toEqual([])
     expect(restoreLibrary(good, target).tips).toBe(1)
   })
+
+  it('writes a fresh session epoch into the restored database', () => {
+    const src = path.join(root, 'epoch-src')
+    mkdirSync(src, { recursive: true })
+    const sqlite = new Database(path.join(src, 'db.sqlite'))
+    sqlite.exec("CREATE TABLE tips (id TEXT); CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO settings VALUES ('session_epoch', '3')")
+    sqlite.close()
+    const archive = path.join(root, 'epoch.tar.gz')
+    exportLibrary(archive, { db: path.join(src, 'db.sqlite'), media: path.join(src, 'media'), thumbs: path.join(src, 'thumbs'), frames: path.join(src, 'frames') })
+    const out = path.join(root, 'epoch-out')
+    restoreLibrary(archive, out)
+    const restored = new Database(path.join(out, 'db.sqlite'), { readonly: true })
+    const { value } = restored.prepare("SELECT value FROM settings WHERE key = 'session_epoch'").get() as { value: string }
+    restored.close()
+    expect(Number(value)).toBeGreaterThan(1_000_000)
+  })
 })

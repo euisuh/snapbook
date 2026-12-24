@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+Upgrading from 0.1.x: migration `0002_settings` runs automatically at start; no manual step.
+
+- Fixed: renaming a preset category no longer recreates the original preset on restart (presets are seeded once, tracked by `presets_seeded`).
+- Fixed: session epoch is a timestamp, and restoring a backup writes a fresh one, so logged-out tokens stay invalid.
+- Admin page lists categories with rename/delete (presets cannot be deleted; errors show inline) and tip rows show a thumbnail and first category.
 - Title (200), notes (10,000) and category name (60) are length-limited; over-limit input returns 400.
 - Categories can be renamed and deleted (`PATCH`/`DELETE /api/categories/[id]`); presets cannot be deleted, a colliding name returns 409.
 - Admin tip list (`GET /api/tips?all=1`) includes tips whose media is missing, flagged "media missing", so they can be deleted.

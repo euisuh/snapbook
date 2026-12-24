@@ -6,6 +6,7 @@ import { Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import AddTipForm from '@/components/admin/AddTipForm'
+import CategoryManager from '@/components/admin/CategoryManager'
 import type { TipWithCategories } from '@/types/tip'
 
 async function loadTips(page: number) {
@@ -95,6 +96,8 @@ export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeM
 
         </section>
 
+        <CategoryManager />
+
         {/* Recent tips list */}
         <section>
           <h2 className="text-lg font-medium mb-4">Recent Tips</h2>
@@ -118,7 +121,10 @@ export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeM
                   key={tip.id}
                   className="flex items-center justify-between gap-4 px-4 py-3 bg-white hover:bg-zinc-50 transition-colors"
                 >
-                  <span className="text-sm truncate">{tip.title}</span>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {tip.thumbPath && <img src={tip.thumbPath} alt="" width={48} height={48} className="size-12 shrink-0 rounded object-cover" />}
+                  <span className="text-sm truncate flex-1">{tip.title}</span>
+                  {tip.categories?.[0] && <span className="shrink-0 rounded bg-zinc-100 px-2 py-0.5 text-xs">{tip.categories[0].name}</span>}
                   {tip.mediaMissing && <span className="shrink-0 text-xs text-red-600">media missing</span>}
                   <Button variant="outline" size="sm" onClick={() => setEditing(tip)}>Edit</Button>
                   <Button

@@ -108,6 +108,8 @@ locally. Finish reviewing and saving the frame in Snapbook.
   IDs are listed in `/api/categories`.
   Admins can rename (`PATCH`) or delete (`DELETE`) a custom category at
   `/api/categories/<id>`; presets can be renamed but not deleted.
+  The same actions are in the **Categories** section of the admin page. A renamed
+  preset stays renamed across restarts.
 
 ## Back up and restore
 

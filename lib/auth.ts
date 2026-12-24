@@ -44,7 +44,7 @@ export function sessionEpoch(): number {
 }
 
 export function bumpSessionEpoch() {
-  const value = String(sessionEpoch() + 1)
+  const value = String(Date.now()) // never repeats, so a restored older epoch can't revive old tokens
   db.insert(settings).values({ key: 'session_epoch', value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run()
 }
 

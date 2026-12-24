@@ -64,6 +64,15 @@ export function restoreLibrary(archive: string, target: string) {
     } finally {
       sqlite.close()
     }
+    // Fresh epoch: tokens issued before the backup was taken must not validate again.
+    const rw = new Database(path.join(stage, 'db.sqlite'))
+    try {
+      if (rw.prepare("SELECT 1 FROM sqlite_master WHERE name = 'settings'").get()) {
+        rw.prepare("INSERT INTO settings (key, value) VALUES ('session_epoch', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(Date.now()))
+      }
+    } finally {
+      rw.close()
+    }
     if (existsSync(target)) rmdirSync(target) // empty, checked above
     renameSync(stage, target)
     return manifest
