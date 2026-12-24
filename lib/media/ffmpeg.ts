@@ -1,6 +1,6 @@
 import { mediaProcessEnv } from '@/lib/media/process-env'
 import { spawn } from 'node:child_process'
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { FRAMES_DIR } from '@/lib/paths'
 
@@ -57,7 +57,10 @@ export async function extractFrameAt(videoPath: string, videoId: string, timeMs:
     '-ss', (timeMs / 1000).toFixed(3), ...localVideo, '-i', videoPath,
     '-frames:v', '1', '-vf', 'scale=1280:1280:force_original_aspect_ratio=decrease', '-q:v', '2', framePath,
   ], 'Frame extraction failed')
-  if (!(await stat(framePath)).size) throw new Error('No frame at this time')
+  if (!(await stat(framePath)).size) {
+    await rm(framePath, { force: true }) // else getIngest lists the empty file as a frame
+    throw new Error('No frame at this time')
+  }
   return framePath
 }
 

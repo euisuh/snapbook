@@ -52,8 +52,13 @@ function takeAttempt(ip: string, now: number): number {
   return 0
 }
 
+let warned = false
 export async function POST(request: NextRequest) {
   const ip = clientIp(request)
+  if (!warned && ip === 'direct' && process.env.NODE_ENV === 'production') {
+    warned = true
+    console.warn('Login rate limit: all clients share one bucket (TRUST_PROXY unset or no X-Real-IP). 5 bad attempts lock everyone out for 15 min.')
+  }
   const retryAfter = takeAttempt(ip, Date.now())
   if (retryAfter > 0) {
     return NextResponse.json(

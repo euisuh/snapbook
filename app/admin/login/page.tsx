@@ -44,7 +44,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-white dark:bg-black">
+    <div className="min-h-screen flex items-center justify-center bg-white">
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>Snapbook Admin</CardTitle>

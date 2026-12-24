@@ -29,7 +29,13 @@ export function exportLibrary(archive: string, dirs: { db: string; media: string
     }
     const present = FOLDERS.filter((name) => existsSync(dirs[name]))
     for (const name of present) symlinkSync(dirs[name], path.join(stage, name))
-    execFileSync('tar', ['-czhf', path.resolve(archive), '-C', stage, 'db.sqlite', 'manifest.json', ...present])
+    try {
+      execFileSync('tar', ['-czhf', path.resolve(archive), '-C', stage, 'db.sqlite', 'manifest.json', ...present])
+    } catch (err) {
+      // GNU tar exits 1 when a file changed or vanished mid-read (live app deleting media); the archive is still usable.
+      if ((err as { status?: number }).status !== 1 ||
+        !execFileSync('tar', ['-tzf', path.resolve(archive)], { encoding: 'utf8' }).split('\n').includes('db.sqlite')) throw err
+    }
   } finally {
     rmSync(stage, { recursive: true, force: true })
   }

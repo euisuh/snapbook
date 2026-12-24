@@ -20,7 +20,8 @@ export function tipPage({ page, ...filters }: Filters & { page: number }) {
 export function listTips({ categoryId, id, query, limit = PAGE_SIZE, offset = 0 }: Filters & {
   limit?: number; offset?: number
 } = {}) {
-  const terms = query?.toLowerCase().split(/\s+/).filter(Boolean) ?? []
+  // Cap length and term count: each term adds an OR to one AND, and SQLite fails past ~1000 expression depth.
+  const terms = [...new Set(query?.slice(0, 200).toLowerCase().split(/\s+/).filter(Boolean))].slice(0, 8)
   const page = db.select({ id: tips.id }).from(tips)
     .where(and(eq(tips.status, 'ready'), sql`valid_media_ref(${tips.mediaPath}) = 1`, id ? eq(tips.id, id) : undefined,
       categoryId ? exists(db.select({ id: tipCategories.tipId }).from(tipCategories)

@@ -44,6 +44,13 @@ describe('middleware', () => {
     expect((await middleware(req('/api/categories', 'GET'))).headers.get('x-middleware-next')).toBe('1')
   })
 
+  it('requires auth for uploads', async () => {
+    process.env.JWT_SECRET = SECRET
+    const { proxy: middleware } = await import('./proxy')
+    expect((await middleware(req('/api/upload', 'POST'))).status).toBe(401)
+    expect((await middleware(req('/api/upload', 'DELETE'))).status).toBe(401)
+  })
+
   it('lets a valid token through when JWT_SECRET is set', async () => {
     process.env.JWT_SECRET = SECRET
     const { signToken } = await import('@/lib/auth')

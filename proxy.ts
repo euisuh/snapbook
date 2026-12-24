@@ -13,7 +13,7 @@ export async function proxy(request: NextRequest) {
   }
 
   const isAdminPage = pathname.startsWith('/admin') && !pathname.startsWith('/admin/login')
-  const isMutatingApi = pathname.startsWith('/api/ingest') || (
+  const isMutatingApi = pathname.startsWith('/api/ingest') || pathname.startsWith('/api/upload') || (
     MUTATING_METHODS.has(request.method) &&
     (pathname.startsWith('/api/tips') ||
       pathname.startsWith('/api/categories')))

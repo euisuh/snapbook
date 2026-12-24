@@ -42,6 +42,11 @@ describe('GET /api/tips search', () => {
     expect(listTips({ query: 'thirds  RULE' }).map((t) => t.id)).toContain('search-1')
     expect(listTips({ query: 'rule horizon' }).map((t) => t.id)).not.toContain('search-1')
   })
+
+  it('does not throw on a huge query', async () => {
+    const { listTips } = await import('@/lib/tips')
+    expect(() => listTips({ query: 'a '.repeat(2000) })).not.toThrow()
+  })
 })
 
 describe('POST /api/tips', () => {

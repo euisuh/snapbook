@@ -17,18 +17,22 @@ The seed requires a new directory and uses generated sample photography.
 ## Run with Docker
 
 ```bash
-cp .env.example .env     # set ADMIN_PASSWORD and JWT_SECRET
-docker compose up --build
+curl -O https://raw.githubusercontent.com/euisuh/snapbook/main/docker-compose.yml
+curl -o .env https://raw.githubusercontent.com/euisuh/snapbook/main/.env.example
+# set ADMIN_PASSWORD and JWT_SECRET in .env
+docker compose up -d
 ```
+
+This pulls the published GHCR images. To build from source instead, clone the repo and run
+`docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build`.
 
 Open http://localhost:3000 and sign in at `/admin/login`. SQLite, uploads,
 frames and thumbnails persist in the `snapbook_data` volume at `/data`.
 A small HTTP relay publishes the app on loopback. The app stays on an internal
 network and uses a separate proxy container for video downloads. Use HTTPS if you expose the app through a reverse proxy.
 
-Once the GHCR images are published, use `docker compose pull` followed by
-`docker compose up --no-build`. Set `SNAPBOOK_TAG` to pin both images to a
-specific release. The tag workflow builds amd64 and arm64 images.
+Set `SNAPBOOK_TAG` to pin both images to a specific release. The tag workflow
+builds amd64 and arm64 images and publishes a GitHub Release with the extension zip.
 
 ## Run locally
 
@@ -71,6 +75,12 @@ JPEG, PNG and WebP screenshot uploads work without video tooling.
 If sign-in is required, Snapbook opens the clip and saved timestamp after
 login. Some browsers restrict bookmarklets or clipboard access outside HTTPS
 and localhost.
+
+### Phone share sheet
+
+Open Snapbook in Chrome on Android and choose **Install app**. Sharing a video
+link from Instagram, TikTok or YouTube to Snapbook then opens `/admin` with the
+link filled in. Needs HTTPS. Not available on iOS Safari.
 
 ### Chrome extension
 
