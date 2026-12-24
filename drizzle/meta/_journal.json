@@ -15,6 +15,13 @@
       "when": 1798056310471,
       "tag": "0001_indexes_nocase",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798114350837,
+      "tag": "0002_settings",
+      "breakpoints": true
     }
   ]
 }

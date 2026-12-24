@@ -106,6 +106,8 @@ locally. Finish reviewing and saving the frame in Snapbook.
   feed is `/api/tips?category=<id>&q=<search>&page=1`. It returns up to 24 tips
   per page and sends a `Link` header when another page is available. Category
   IDs are listed in `/api/categories`.
+  Admins can rename (`PATCH`) or delete (`DELETE`) a custom category at
+  `/api/categories/<id>`; presets can be renamed but not deleted.
 
 ## Back up and restore
 
@@ -157,8 +159,8 @@ pipeline stages (mocked yt-dlp and ffmpeg), backup round trips and RSS.
   startup. v0.1.x volumes upgrade in place. Upgrading merges categories whose
   names differed only by case. Back up first (see below).
 - Sessions are bound to `JWT_SECRET` and `ADMIN_PASSWORD`: changing either signs
-  everyone out. Logout only clears the cookie, so a copied token stays valid for
-  up to 24 hours unless you change one of them.
+  everyone out. Logout also bumps a stored session epoch, which invalidates every
+  issued token (single admin, so logout signs out all devices).
 - YouTube downloads prefer up to 1080p (video and audio merged locally by ffmpeg)
   and fall back to progressive formats. A standalone build (`.next/standalone`)
   does not include `drizzle/`; copy it next to `server.js` or set `MIGRATIONS_DIR`.

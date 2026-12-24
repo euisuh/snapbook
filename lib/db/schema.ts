@@ -12,6 +12,11 @@ export const ingestedVideos = sqliteTable('ingested_videos', {
   createdAt: integer('created_at').notNull(),
 })
 
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+})
+
 export const categories = sqliteTable('categories', {
   id: text('id').primaryKey(),
   name: text('name').notNull().unique(),

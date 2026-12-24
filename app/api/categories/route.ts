@@ -2,6 +2,7 @@ import { requireAdmin } from '@/lib/admin-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { categories } from '@/lib/db/schema'
+import { MAX_CATEGORY_NAME } from '@/lib/tips'
 import { createId } from '@paralleldrive/cuid2'
 
 export async function GET() {
@@ -16,7 +17,7 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}))
   const { name } = body as { name?: string }
 
-  if (!name || typeof name !== 'string' || !name.trim()) {
+  if (!name || typeof name !== 'string' || !name.trim() || name.trim().length > MAX_CATEGORY_NAME) {
     return NextResponse.json({ error: 'name required' }, { status: 400 })
   }
 

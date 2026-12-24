@@ -43,9 +43,9 @@ export function exportLibrary(archive: string, dirs: { db: string; media: string
 
 /** Restores into a new or empty directory. Run the app on it to apply any newer migrations. */
 export function restoreLibrary(archive: string, target: string) {
-  const entries = execFileSync('tar', ['-tzf', path.resolve(archive)], { encoding: 'utf8' }).split('\n').filter(Boolean)
+  const entries = execFileSync('tar', ['-tzf', path.resolve(archive)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n').filter(Boolean)
   // Only regular files and directories: a link could make a later export follow it out of the data dir.
-  const types = execFileSync('tar', ['-tvzf', path.resolve(archive)], { encoding: 'utf8' }).split('\n').filter(Boolean)
+  const types = execFileSync('tar', ['-tvzf', path.resolve(archive)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n').filter(Boolean)
   const link = types.find((line) => !'-d'.includes(line[0]))
   if (link) throw new Error(`Refusing archive: links and special files are not allowed (${link.slice(0, 80)})`)
   const bad = entries.find((entry) => !ALLOWED.test(entry) || entry.split('/').includes('..'))

@@ -5,7 +5,7 @@ import { requireAdmin } from '@/lib/admin-auth'
 import { db } from '@/lib/db'
 import { ingestedVideos, tips, tipCategories } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
-import { constraintError, listTips, validCategoryIds } from '@/lib/tips'
+import { MAX_NOTES, MAX_TITLE, constraintError, listTips, validCategoryIds } from '@/lib/tips'
 
 type Context = { params: Promise<{ id: string }> }
 
@@ -21,8 +21,8 @@ export async function PATCH(request: NextRequest, { params }: Context) {
   const { id } = await params
   const body = await request.json().catch(() => null)
   const { title, notes, categoryIds } = (body ?? {}) as { title?: string; notes?: string | null; categoryIds?: unknown }
-  if (!body || (title !== undefined && (typeof title !== 'string' || !title.trim())) ||
-      (notes != null && typeof notes !== 'string') ||
+  if (!body || (title !== undefined && (typeof title !== 'string' || !title.trim() || title.length > MAX_TITLE)) ||
+      (notes != null && (typeof notes !== 'string' || notes.length > MAX_NOTES)) ||
       (categoryIds !== undefined && !validCategoryIds(categoryIds))) {
     return NextResponse.json({ error: 'Invalid tip fields' }, { status: 400 })
   }

@@ -1,6 +1,6 @@
 import { isIP } from 'node:net'
 import { NextRequest, NextResponse } from 'next/server'
-import { AuthConfigError, verifyPassword, signToken } from '@/lib/auth'
+import { AuthConfigError, bumpSessionEpoch, verifyPassword, signToken, verifyToken } from '@/lib/auth'
 
 const COOKIE_OPTIONS = [
   'Path=/',
@@ -103,7 +103,10 @@ export async function POST(request: NextRequest) {
   }
 }
 
+// Logout bumps the session epoch, so a copied token dies too (single admin: logout = sign out everywhere).
 export async function DELETE(request: NextRequest) {
+  const token = request.cookies.get('auth')?.value
+  if (token && await verifyToken(token).catch(() => false)) bumpSessionEpoch()
   const secure = request.nextUrl.protocol === 'https:' || process.env.NODE_ENV === 'production'
   const response = NextResponse.json({ ok: true })
   response.headers.set('Set-Cookie', `auth=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? '; Secure' : ''}`)

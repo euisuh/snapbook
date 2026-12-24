@@ -4,8 +4,12 @@ import { categories, tips, tipCategories } from '@/lib/db/schema'
 import { mediaRef } from '@/lib/paths'
 import { publicSourceUrl } from '@/lib/source-video'
 
-type Filters = { categoryId?: string; id?: string; query?: string }
+type Filters = { categoryId?: string; id?: string; query?: string; includeBroken?: boolean }
 const PAGE_SIZE = 24
+
+export const MAX_TITLE = 200
+export const MAX_NOTES = 10_000
+export const MAX_CATEGORY_NAME = 60
 
 export function pageNumber(value: unknown) {
   const page = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : 1
@@ -17,13 +21,13 @@ export function tipPage({ page, ...filters }: Filters & { page: number }) {
   return { items: items.slice(0, PAGE_SIZE), hasNext: items.length > PAGE_SIZE }
 }
 
-export function listTips({ categoryId, id, query, limit = PAGE_SIZE, offset = 0 }: Filters & {
+export function listTips({ categoryId, id, query, includeBroken, limit = PAGE_SIZE, offset = 0 }: Filters & {
   limit?: number; offset?: number
 } = {}) {
   // Cap length and term count: each term adds an OR to one AND, and SQLite fails past ~1000 expression depth.
   const terms = [...new Set(query?.slice(0, 200).toLowerCase().split(/\s+/).filter(Boolean))].slice(0, 8)
   const page = db.select({ id: tips.id }).from(tips)
-    .where(and(eq(tips.status, 'ready'), sql`valid_media_ref(${tips.mediaPath}) = 1`, id ? eq(tips.id, id) : undefined,
+    .where(and(eq(tips.status, 'ready'), includeBroken ? undefined : sql`valid_media_ref(${tips.mediaPath}) = 1`, id ? eq(tips.id, id) : undefined,
       categoryId ? exists(db.select({ id: tipCategories.tipId }).from(tipCategories)
         .where(and(eq(tipCategories.tipId, tips.id), eq(tipCategories.categoryId, categoryId)))) : undefined,
       ...terms.map((term) => or(sql`instr(casefold(${tips.title}), ${term}) > 0`,
@@ -36,13 +40,13 @@ export function listTips({ categoryId, id, query, limit = PAGE_SIZE, offset = 0 
     .where(inArray(tips.id, page))
     .orderBy(desc(tips.createdAt), asc(tips.id), asc(categories.name)).all()
 
-  const results = new Map<string, typeof tips.$inferSelect & { categories: (typeof categories.$inferSelect)[] }>()
+  const results = new Map<string, typeof tips.$inferSelect & { mediaMissing?: boolean; categories: (typeof categories.$inferSelect)[] }>()
   for (const { tip, category } of rows) {
     let result = results.get(tip.id)
     if (!result) {
       const mediaPath = mediaRef(tip.mediaPath)
-      if (!mediaPath) continue
-      result = { ...tip, mediaPath, thumbPath: tip.thumbPath && mediaRef(tip.thumbPath),
+      if (!mediaPath && !includeBroken) continue
+      result = { ...tip, mediaPath: mediaPath ?? '', mediaMissing: !mediaPath, thumbPath: tip.thumbPath && mediaRef(tip.thumbPath),
         sourceUrl: publicSourceUrl(tip.sourceUrl, tip.frameTimeMs), categories: [] }
       results.set(tip.id, result)
     }

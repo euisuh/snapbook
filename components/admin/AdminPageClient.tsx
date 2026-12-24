@@ -9,7 +9,7 @@ import AddTipForm from '@/components/admin/AddTipForm'
 import type { TipWithCategories } from '@/types/tip'
 
 async function loadTips(page: number) {
-  const res = await fetch(`/api/tips?page=${page}`)
+  const res = await fetch(`/api/tips?all=1&page=${page}`)
   if (!res.ok) throw new Error('Failed to load tips')
   return { tips: await res.json() as TipWithCategories[], page, hasNext: res.headers.has('Link') }
 }
@@ -62,7 +62,7 @@ export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeM
   }
 
   return (
-    <div className="min-h-screen bg-white text-black">
+    <div className="min-h-screen bg-white text-foreground">
       <div className="max-w-4xl mx-auto px-6 py-10 flex flex-col gap-10">
         {/* Header */}
         <div className="flex items-center justify-between">
@@ -76,7 +76,7 @@ export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeM
             </Link>
             <Link
               href="/"
-              className="text-sm text-gray-500 hover:text-gray-900 transition-colors"
+              className="text-sm text-zinc-500 hover:text-zinc-900 transition-colors"
             >
               ← Gallery
             </Link>
@@ -100,7 +100,7 @@ export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeM
           <h2 className="text-lg font-medium mb-4">Recent Tips</h2>
 
           {loading && (
-            <p className="text-sm text-gray-500">Loading…</p>
+            <p className="text-sm text-zinc-500">Loading…</p>
           )}
 
           {error && (
@@ -108,17 +108,18 @@ export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeM
           )}
 
           {!loading && !error && tips.length === 0 && (
-            <p className="text-sm text-gray-500">No tips yet.</p>
+            <p className="text-sm text-zinc-500">No tips yet.</p>
           )}
 
           {!loading && !error && tips.length > 0 && (
-            <ul className="flex flex-col divide-y divide-gray-100 border border-gray-100 rounded-lg overflow-hidden">
+            <ul className="flex flex-col divide-y divide-zinc-100 border border-zinc-100 rounded-lg overflow-hidden">
               {tips.map((tip) => (
                 <li
                   key={tip.id}
-                  className="flex items-center justify-between gap-4 px-4 py-3 bg-white hover:bg-gray-50 transition-colors"
+                  className="flex items-center justify-between gap-4 px-4 py-3 bg-white hover:bg-zinc-50 transition-colors"
                 >
                   <span className="text-sm truncate">{tip.title}</span>
+                  {tip.mediaMissing && <span className="shrink-0 text-xs text-red-600">media missing</span>}
                   <Button variant="outline" size="sm" onClick={() => setEditing(tip)}>Edit</Button>
                   <Button
                     variant="ghost"
@@ -126,7 +127,7 @@ export default function AdminPageClient({ clip, timeMs }: { clip?: string; timeM
                     aria-label={`Delete "${tip.title}"`}
                     disabled={editing?.id === tip.id || deletingIds.has(tip.id)}
                     onClick={() => handleDelete(tip.id)}
-                    className="shrink-0 text-gray-400 hover:text-red-600"
+                    className="shrink-0 text-zinc-400 hover:text-red-600"
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
