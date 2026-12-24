@@ -9,5 +9,5 @@ export interface ReviewFrame {
 }
 
 export function isVideo(mediaPath: string) {
-  return mediaPath.startsWith('/data/media/') && /\.(mp4|mov)$/i.test(mediaPath)
+  return mediaPath.startsWith('/data/media/') && /\.(mp4|mov|webm)$/i.test(mediaPath)
 }

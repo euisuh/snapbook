@@ -16,6 +16,8 @@ it.each([
   ['/admin?clip=https%3A%2F%2Fyoutu.be%2Fcamera&timeMs=4200', '/admin?clip=https%3A%2F%2Fyoutu.be%2Fcamera&timeMs=4200'],
   ['//example.invalid/admin', '/admin'],
   ['/admin/../../outside', '/admin'],
+  ['/admin@evil.com', '/admin'],
+  ['//evil.com', '/admin'],
 ])('continues after successful login with next=%s', async (next, expected) => {
   window.history.replaceState(null, '', '/admin/login?' + new URLSearchParams({ next }))
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ok: true })))

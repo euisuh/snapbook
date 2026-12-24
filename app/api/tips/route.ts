@@ -3,7 +3,7 @@ import { requireAdmin } from '@/lib/admin-auth'
 import { db } from '@/lib/db'
 import { tips, tipCategories } from '@/lib/db/schema'
 import { createId } from '@paralleldrive/cuid2'
-import { constraintError, pageNumber, tipPage, validCategoryIds } from '@/lib/tips'
+import { MAX_NOTES, MAX_TITLE, constraintError, pageNumber, tipPage, validCategoryIds } from '@/lib/tips'
 import { mediaRef, storedFile } from '@/lib/paths'
 import { generateThumbnail } from '@/lib/media/thumbnail'
 import { removeMedia } from '@/lib/media/cleanup'
@@ -12,7 +12,13 @@ import { publicSourceUrl } from '@/lib/source-video'
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams
   const page = pageNumber(params.get('page'))
-  const { items, hasNext } = tipPage({ page, categoryId: params.get('category') ?? undefined, query: params.get('q') ?? undefined })
+  // Admin listing: also returns tips whose media ref is invalid, so they can still be deleted.
+  const includeBroken = params.get('all') === '1'
+  if (includeBroken) {
+    const denied = await requireAdmin(request)
+    if (denied) return denied
+  }
+  const { items, hasNext } = tipPage({ page, includeBroken, categoryId: params.get('category') ?? undefined, query: params.get('q') ?? undefined })
   const headers = new Headers()
   if (hasNext) {
     const next = new URLSearchParams(params)
@@ -32,11 +38,11 @@ export async function POST(request: NextRequest) {
   const media = typeof mediaPath === 'string' ? mediaRef(mediaPath) : null
   const thumb = typeof thumbPath === 'string' ? mediaRef(thumbPath) : null
   const source = publicSourceUrl(sourceUrl, frameTimeMs)
-  if (typeof title !== 'string' || !title.trim() ||
+  if (typeof title !== 'string' || !title.trim() || title.length > MAX_TITLE ||
       !mediaType || !tips.mediaType.enumValues.includes(mediaType) ||
       !media || !/^\/data\/(media|frames)\//.test(media) ||
       (thumbPath != null && !thumb?.startsWith('/data/thumbs/')) ||
-      (notes != null && typeof notes !== 'string') ||
+      (notes != null && (typeof notes !== 'string' || notes.length > MAX_NOTES)) ||
       (videoId != null && typeof videoId !== 'string') ||
       (frameTimeMs != null && (!Number.isSafeInteger(frameTimeMs) || frameTimeMs < 0)) ||
       (sourceUrl != null && !source) ||

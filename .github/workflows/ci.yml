@@ -32,6 +32,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
       ADMIN_PASSWORD: compose-smoke-test
       JWT_SECRET: compose-smoke-test-session-key-only
     steps:

@@ -44,6 +44,13 @@ describe('middleware', () => {
     expect((await middleware(req('/api/categories', 'GET'))).headers.get('x-middleware-next')).toBe('1')
   })
 
+  it('requires auth for uploads', async () => {
+    process.env.JWT_SECRET = SECRET
+    const { proxy: middleware } = await import('./proxy')
+    expect((await middleware(req('/api/upload', 'POST'))).status).toBe(401)
+    expect((await middleware(req('/api/upload', 'DELETE'))).status).toBe(401)
+  })
+
   it('lets a valid token through when JWT_SECRET is set', async () => {
     process.env.JWT_SECRET = SECRET
     const { signToken } = await import('@/lib/auth')
@@ -62,4 +69,19 @@ it('preserves the source and timestamp through the login redirect without a cook
   const redirect = new URL(response.headers.get('location')!)
   expect(redirect.pathname).toBe('/admin/login')
   expect(redirect.searchParams.get('next')).toBe(clip)
+})
+
+describe('DEMO_MODE', () => {
+  const saved = { ...process.env }
+  afterEach(() => { process.env = { ...saved }; vi.resetModules() })
+
+  it('blocks writes and ingest with 403 but allows reads', async () => {
+    process.env.JWT_SECRET = SECRET
+    process.env.DEMO_MODE = '1'
+    const { proxy } = await import('./proxy')
+    expect((await proxy(req('/api/upload', 'POST'))).status).toBe(403)
+    expect((await proxy(req('/api/tips', 'POST'))).status).toBe(403)
+    expect((await proxy(req('/api/ingest', 'POST'))).status).toBe(403)
+    expect((await proxy(req('/api/tips', 'GET'))).status).toBe(200)
+  })
 })

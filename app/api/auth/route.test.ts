@@ -166,4 +166,16 @@ describe('relay with TRUSTED_FORWARDERS', () => {
     expect(via('172.20.0.2', 'not-an-ip')).toBe('172.20.0.2')
     expect(() => parseForwarders('10.0.0.0/99')).toThrow(/Invalid TRUSTED_FORWARDERS/)
   })
+
+  it('warns once when X-Forwarded-For arrives from an untrusted peer', async () => {
+    vi.resetModules()
+    const { upstreamHeaders, parseForwarders } = await import('../../../docker/relay.mjs')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const forwarders = parseForwarders('')
+    const hit = () => upstreamHeaders({ headers: { 'x-forwarded-for': '198.51.100.1' }, socket: { remoteAddress: '172.18.0.1' } }, forwarders)
+    hit(); hit()
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][0]).toContain('TRUSTED_FORWARDERS')
+    warn.mockRestore()
+  })
 })

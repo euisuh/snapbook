@@ -29,6 +29,26 @@ describe('GET /api/tips', () => {
   })
 })
 
+describe('GET /api/tips search', () => {
+  it('matches multi-word queries when every term appears in any order', async () => {
+    mkdirSync(path.join(root, 'media'), { recursive: true })
+    writeFileSync(path.join(root, 'media/s.jpg'), 'x')
+    const { db } = await import('@/lib/db')
+    const { tips } = await import('@/lib/db/schema')
+    db.insert(tips).values({ id: 'search-1', title: 'Rule of thirds', mediaPath: '/data/media/s.jpg',
+      mediaType: 'screenshot', status: 'ready', createdAt: Date.now() } as never).run()
+    const { listTips } = await import('@/lib/tips')
+    expect(listTips({ query: 'rule thirds' }).map((t) => t.id)).toContain('search-1')
+    expect(listTips({ query: 'thirds  RULE' }).map((t) => t.id)).toContain('search-1')
+    expect(listTips({ query: 'rule horizon' }).map((t) => t.id)).not.toContain('search-1')
+  })
+
+  it('does not throw on a huge query', async () => {
+    const { listTips } = await import('@/lib/tips')
+    expect(() => listTips({ query: 'a '.repeat(2000) })).not.toThrow()
+  })
+})
+
 describe('POST /api/tips', () => {
   it('returns 400 when title missing', async () => {
     const { POST } = await import('./route')

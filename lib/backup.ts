@@ -29,7 +29,13 @@ export function exportLibrary(archive: string, dirs: { db: string; media: string
     }
     const present = FOLDERS.filter((name) => existsSync(dirs[name]))
     for (const name of present) symlinkSync(dirs[name], path.join(stage, name))
-    execFileSync('tar', ['-czhf', path.resolve(archive), '-C', stage, 'db.sqlite', 'manifest.json', ...present])
+    try {
+      execFileSync('tar', ['-czhf', path.resolve(archive), '-C', stage, 'db.sqlite', 'manifest.json', ...present])
+    } catch (err) {
+      // GNU tar exits 1 when a file changed or vanished mid-read (live app deleting media); the archive is still usable.
+      if ((err as { status?: number }).status !== 1 ||
+        !execFileSync('tar', ['-tzf', path.resolve(archive)], { encoding: 'utf8' }).split('\n').includes('db.sqlite')) throw err
+    }
   } finally {
     rmSync(stage, { recursive: true, force: true })
   }
@@ -37,9 +43,9 @@ export function exportLibrary(archive: string, dirs: { db: string; media: string
 
 /** Restores into a new or empty directory. Run the app on it to apply any newer migrations. */
 export function restoreLibrary(archive: string, target: string) {
-  const entries = execFileSync('tar', ['-tzf', path.resolve(archive)], { encoding: 'utf8' }).split('\n').filter(Boolean)
+  const entries = execFileSync('tar', ['-tzf', path.resolve(archive)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n').filter(Boolean)
   // Only regular files and directories: a link could make a later export follow it out of the data dir.
-  const types = execFileSync('tar', ['-tvzf', path.resolve(archive)], { encoding: 'utf8' }).split('\n').filter(Boolean)
+  const types = execFileSync('tar', ['-tvzf', path.resolve(archive)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n').filter(Boolean)
   const link = types.find((line) => !'-d'.includes(line[0]))
   if (link) throw new Error(`Refusing archive: links and special files are not allowed (${link.slice(0, 80)})`)
   const bad = entries.find((entry) => !ALLOWED.test(entry) || entry.split('/').includes('..'))
@@ -57,6 +63,15 @@ export function restoreLibrary(archive: string, target: string) {
       if (sqlite.pragma('integrity_check', { simple: true }) !== 'ok') throw new Error('Restored database failed integrity check')
     } finally {
       sqlite.close()
+    }
+    // Fresh epoch: tokens issued before the backup was taken must not validate again.
+    const rw = new Database(path.join(stage, 'db.sqlite'))
+    try {
+      if (rw.prepare("SELECT 1 FROM sqlite_master WHERE name = 'settings'").get()) {
+        rw.prepare("INSERT INTO settings (key, value) VALUES ('session_epoch', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(Date.now()))
+      }
+    } finally {
+      rw.close()
     }
     if (existsSync(target)) rmdirSync(target) // empty, checked above
     renameSync(stage, target)

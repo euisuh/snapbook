@@ -19,6 +19,7 @@ export function parseForwarders(value = process.env.TRUSTED_FORWARDERS ?? '') {
 
 const unmapped = (address = '') => address.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, '')
 
+let warned = false
 function clientAddress(client, forwarders) {
   const peer = unmapped(client.socket.remoteAddress)
   const family = isIP(peer)
@@ -26,6 +27,10 @@ function clientAddress(client, forwarders) {
     // The rightmost entry is the one our trusted proxy appended; anything left of it is client-supplied.
     const last = unmapped(String(client.headers['x-forwarded-for'] ?? '').split(',').pop().trim())
     if (isIP(last)) return last
+  }
+  if (client.headers['x-forwarded-for'] && !warned) {
+    warned = true
+    console.warn(`relay: X-Forwarded-For from untrusted peer ${peer}; all visitors share one login bucket. Set TRUSTED_FORWARDERS to your reverse proxy's IP/CIDR.`)
   }
   return client.socket.remoteAddress
 }

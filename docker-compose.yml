@@ -1,9 +1,7 @@
 services:
   snapbook:
     image: ghcr.io/euisuh/snapbook:${SNAPBOOK_TAG:-latest}
-    build: &app-build
-      context: .
-      target: runner
+    pull_policy: missing
     volumes:
       - snapbook_data:/data
     environment:
@@ -25,7 +23,7 @@ services:
 
   web:
     image: ghcr.io/euisuh/snapbook:${SNAPBOOK_TAG:-latest}
-    build: *app-build
+    pull_policy: missing
     command: ["node", "/app/relay.mjs"]
     environment:
       # Reverse-proxy peer IPs/CIDRs whose X-Forwarded-For is trusted for per-client login limits.

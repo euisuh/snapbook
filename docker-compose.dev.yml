@@ -1,0 +1,9 @@
+# Build from source instead of pulling GHCR images:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+services:
+  snapbook:
+    build: &app-build
+      context: .
+      target: runner
+  web:
+    build: *app-build

@@ -1,5 +1,5 @@
 # Snapbook — Design Spec
-_Originally written 2026-04-23_
+_Originally written 2026-04-23. Stale as of v0.2.0 (theme follows the OS; routes and admin pages have grown): see README.md for current behavior._
 
 ## Problem
 

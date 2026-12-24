@@ -1,6 +1,9 @@
 import bcrypt from 'bcryptjs'
 import { SignJWT, jwtVerify } from 'jose'
 import { createHash } from 'node:crypto'
+import { eq } from 'drizzle-orm'
+import { db } from '@/lib/db'
+import { settings } from '@/lib/db/schema'
 
 // Thrown when auth env vars are missing. Callers must fail closed (500), never fall back.
 export class AuthConfigError extends Error {
@@ -34,8 +37,19 @@ export async function verifyPassword(password: string): Promise<boolean> {
   return bcrypt.compare(password, getPasswordHash())
 }
 
+// Tokens carry the epoch they were issued in; bumping it signs out every session.
+export function sessionEpoch(): number {
+  const row = db.select().from(settings).where(eq(settings.key, 'session_epoch')).get()
+  return row ? Number(row.value) : 0
+}
+
+export function bumpSessionEpoch() {
+  const value = String(Date.now()) // never repeats, so a restored older epoch can't revive old tokens
+  db.insert(settings).values({ key: 'session_epoch', value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run()
+}
+
 export async function signToken(): Promise<string> {
-  return new SignJWT({ role: 'admin' })
+  return new SignJWT({ role: 'admin', epoch: sessionEpoch() })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('24h')
@@ -46,8 +60,8 @@ export async function signToken(): Promise<string> {
 export async function verifyToken(token: string): Promise<boolean> {
   const secret = getJwtSecret()
   try {
-    await jwtVerify(token, secret, { algorithms: ['HS256'] })
-    return true
+    const { payload } = await jwtVerify(token, secret, { algorithms: ['HS256'] })
+    return payload.epoch === sessionEpoch()
   } catch {
     return false
   }

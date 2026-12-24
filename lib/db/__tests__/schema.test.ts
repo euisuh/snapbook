@@ -76,6 +76,7 @@ describe('schema', () => {
         name TEXT NOT NULL UNIQUE,
         is_preset INTEGER NOT NULL DEFAULT 0
       );
+      CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
     `)
     const db = drizzle(sqlite, { schema: { categories } })
     seedCategories(db)

@@ -12,6 +12,7 @@ vi.mock('fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
   stat: vi.fn().mockResolvedValue({ size: 42 }),
   readdir: vi.fn().mockResolvedValue(['0001.jpg', '0002.jpg', '0003.jpg']),
+  rm: vi.fn().mockResolvedValue(undefined),
 }))
 
 function makeProc(code: number) {
@@ -42,6 +43,16 @@ describe('ffmpeg', () => {
     const { extractFrameAt } = await import('../ffmpeg')
     const p = await extractFrameAt('/data/media/vid.mp4', 'vid123', 5000, 'frame1')
     expect(p).toContain('manual_frame1.jpg')
+  })
+
+  it('extractFrameAt deletes an empty frame and throws', async () => {
+    const { spawn } = await import('child_process')
+    const { stat, rm } = await import('fs/promises')
+    vi.mocked(spawn).mockImplementation(() => makeProc(0))
+    vi.mocked(stat).mockResolvedValueOnce({ size: 0 } as never)
+    const { extractFrameAt } = await import('../ffmpeg')
+    await expect(extractFrameAt('/data/media/vid.mp4', 'vid123', 5000, 'empty')).rejects.toThrow('No frame')
+    expect(rm).toHaveBeenCalledWith(expect.stringContaining('manual_empty.jpg'), { force: true })
   })
 
   it('generateVideoThumbnail resolves on success', async () => {
