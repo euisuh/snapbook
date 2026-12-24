@@ -20,13 +20,13 @@ export function tipPage({ page, ...filters }: Filters & { page: number }) {
 export function listTips({ categoryId, id, query, limit = PAGE_SIZE, offset = 0 }: Filters & {
   limit?: number; offset?: number
 } = {}) {
-  const term = query?.toLowerCase()
+  const terms = query?.toLowerCase().split(/\s+/).filter(Boolean) ?? []
   const page = db.select({ id: tips.id }).from(tips)
     .where(and(eq(tips.status, 'ready'), sql`valid_media_ref(${tips.mediaPath}) = 1`, id ? eq(tips.id, id) : undefined,
       categoryId ? exists(db.select({ id: tipCategories.tipId }).from(tipCategories)
         .where(and(eq(tipCategories.tipId, tips.id), eq(tipCategories.categoryId, categoryId)))) : undefined,
-      term ? or(sql`instr(casefold(${tips.title}), ${term}) > 0`,
-        sql`instr(casefold(${tips.notes}), ${term}) > 0`) : undefined))
+      ...terms.map((term) => or(sql`instr(casefold(${tips.title}), ${term}) > 0`,
+        sql`instr(casefold(${tips.notes}), ${term}) > 0`))))
     .orderBy(desc(tips.createdAt), asc(tips.id)).limit(limit).offset(offset)
 
   const rows = db.select({ tip: tips, category: categories }).from(tips)

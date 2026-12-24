@@ -6,6 +6,12 @@ const MUTATING_METHODS = new Set(['POST', 'PATCH', 'DELETE'])
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
+  // Read-only public demo: no writes, no ingest, regardless of auth.
+  if (process.env.DEMO_MODE === '1' && pathname.startsWith('/api/') && !pathname.startsWith('/api/auth') &&
+    (request.method !== 'GET' && request.method !== 'HEAD')) {
+    return NextResponse.json({ error: 'This is a read-only demo.' }, { status: 403 })
+  }
+
   const isAdminPage = pathname.startsWith('/admin') && !pathname.startsWith('/admin/login')
   const isMutatingApi = pathname.startsWith('/api/ingest') || (
     MUTATING_METHODS.has(request.method) &&
@@ -35,5 +41,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/api/tips/:path*', '/api/ingest/:path*', '/api/categories/:path*'],
+  matcher: ['/admin/:path*', '/api/tips/:path*', '/api/ingest/:path*', '/api/categories/:path*', '/api/upload'],
 }

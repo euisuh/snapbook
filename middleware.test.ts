@@ -63,3 +63,18 @@ it('preserves the source and timestamp through the login redirect without a cook
   expect(redirect.pathname).toBe('/admin/login')
   expect(redirect.searchParams.get('next')).toBe(clip)
 })
+
+describe('DEMO_MODE', () => {
+  const saved = { ...process.env }
+  afterEach(() => { process.env = { ...saved }; vi.resetModules() })
+
+  it('blocks writes and ingest with 403 but allows reads', async () => {
+    process.env.JWT_SECRET = SECRET
+    process.env.DEMO_MODE = '1'
+    const { proxy } = await import('./proxy')
+    expect((await proxy(req('/api/upload', 'POST'))).status).toBe(403)
+    expect((await proxy(req('/api/tips', 'POST'))).status).toBe(403)
+    expect((await proxy(req('/api/ingest', 'POST'))).status).toBe(403)
+    expect((await proxy(req('/api/tips', 'GET'))).status).toBe(200)
+  })
+})

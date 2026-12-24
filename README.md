@@ -50,6 +50,7 @@ and creation time. Images are re-encoded, which removes EXIF.
 | `INGEST_PROXY` | Set by Compose | Restricted HTTPS CONNECT proxy. Local video ingest also needs yt-dlp and ffmpeg on `PATH`. |
 | `MAX_VIDEO_SIZE_MB` | `500` | Download limit in MB, integer from 1 to 500. |
 | `SITE_URL` | `http://localhost:3000` | Public origin for RSS and Open Graph links. Set at runtime and recreate the container to apply changes. |
+| `DEMO_MODE` | unset | Set to `1` to reject every non-GET API request (except login) with 403, for a public read-only demo. |
 | `TRUST_PROXY` | `0` locally, `1` in Compose | Set to `1` only when all requests arrive through a trusted proxy that overwrites `X-Real-IP`. |
 | `TRUSTED_FORWARDERS` | empty | Compose relay only. Comma-separated IPs or CIDRs of your reverse proxy as the relay sees it, for example `172.16.0.0/12`. For those peers the relay uses the rightmost `X-Forwarded-For` entry as the client IP, so each visitor gets their own login bucket. |
 

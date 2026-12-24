@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
   const tempPath = path.join(MEDIA_DIR, `${id}.upload`)
   await mkdir(MEDIA_DIR, { recursive: true })
   try {
-    // Stream to disk instead of copying the file into memory again.
+    // formData() above buffers the body (<=100MB); this only avoids a second in-memory copy.
     await pipeline(Readable.fromWeb(file.stream() as never), createWriteStream(tempPath))
     if (image) {
       const decoded = sharp(tempPath, { limitInputPixels: 40_000_000 })
